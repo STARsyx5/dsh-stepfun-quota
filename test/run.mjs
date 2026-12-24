@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import {
   DEFAULT_HOLIDAYS, PEAK_WINDOWS, dateKeyOfDay, dayIndexAt, holidaysOf, isPeakAt, oneMonthBefore, phaseAt, weekdayOfDay
 } from "../lib/host/schedule.js";
-import { canonicalModel, creditsOf, isStepfunCall, rateOf } from "../lib/host/pricing.js";
+import { canonicalModel, creditsOf, isPeakFor, isStepfunCall, rateOf } from "../lib/host/pricing.js";
 import { Ledger } from "../lib/host/ledger.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
 import { calibrationFromPercent, normalizeCalibration, snapshotOf } from "../lib/host/index.js";
@@ -83,15 +83,43 @@ await test("DeepSeek credits are 2x in peak and 1x off-peak", () => {
   assert.equal(creditsOf({ input: 0, cacheRead: 100, cacheWrite: 0, output: 0 }, "deepseek-v4.1-flash", at("2026-12-24T12:30:00+08:00"), { holidays: HOLIDAYS }).credits, 2);
 });
 
-await test("Step 5 new plan doubles at peak; legacy plan stays flat; flat models ignore peak", () => {
+await test("Step 5 new account doubles at peak; old account stays flat; flat models ignore peak", () => {
   const buckets = { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 };
   assert.equal(creditsOf(buckets, "step-5", at("2026-12-24T10:00:00+08:00"), { oldPlan: false, holidays: HOLIDAYS }).credits, 54);
   assert.equal(creditsOf(buckets, "step-5", at("2026-12-24T10:00:00+08:00"), { oldPlan: true, holidays: HOLIDAYS }).credits, 27);
   assert.equal(creditsOf(buckets, "step-3.7-flash", at("2026-12-24T10:00:00+08:00"), { holidays: HOLIDAYS }).credits, 9.45);
 });
 
+await test("old account is flat for every Step model but DeepSeek still peaks", () => {
+  const peak = at("2026-12-24T10:00:00+08:00");
+  const off = at("2026-12-24T12:30:00+08:00");
+  for (const model of ["step-5", "step-5-preview", "step-3.7-flash", "step-3.5-flash", "stepaudio-2.5-chat"]) {
+    assert.equal(isPeakFor(model, peak, { oldPlan: true, holidays: HOLIDAYS }), false, model);
+    assert.equal(creditsOf({ input: 1, output: 0 }, model, peak, { oldPlan: true, holidays: HOLIDAYS }).peak, false, model);
+  }
+  assert.equal(isPeakFor("deepseek-v4.1-flash", peak, { oldPlan: true, holidays: HOLIDAYS }), true);
+  assert.equal(isPeakFor("deepseek-v4.1-flash", off, { oldPlan: true, holidays: HOLIDAYS }), false);
+  assert.equal(isPeakFor("step-5", peak, { oldPlan: false, holidays: HOLIDAYS }), true);
+  assert.equal(isPeakFor("step-5", peak, { holidays: HOLIDAYS }), true);
+});
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-stepfun-quota-test-"));
 const ledgerFile = path.join(tmp, "ledger.json");
+
+await test("snapshot tiers reflect the selected account type", () => {
+  const ledger = new Ledger(path.join(tmp, "account-type.json"));
+  const now = at("2026-12-24T10:00:00+08:00");
+  const cycleEndMs = at("2026-12-26T18:42:19+08:00");
+  const payload = { quota: { credit_buckets: [{ type: "subscription", total: 100000, remaining: 100000, resets_at_ms: cycleEndMs }] } };
+  const oldSnap = snapshotOf(payload, now, { oldPlan: true, extraHolidays: [], deepseekCalibration: null }, ledger);
+  assert.equal(oldSnap.tiers.step5, null);
+  assert.equal(oldSnap.tiers.deepseek.peak, true);
+  assert.equal(oldSnap.oldPlan, true);
+  const newSnap = snapshotOf(payload, now, { oldPlan: false, extraHolidays: [], deepseekCalibration: null }, ledger);
+  assert.equal(newSnap.tiers.step5.peak, true);
+  assert.equal(newSnap.tiers.deepseek.peak, true);
+  ledger.close();
+});
 
 await test("ledger aggregates today and cycle, including DeepSeek credits", () => {
   const ledger = new Ledger(ledgerFile);

@@ -1,7 +1,7 @@
 # StepFun 额度 / 用量（dsh-stepfun-quota）
 
 DeepSeek Harness 的 StepFun Step Plan 侧栏挂件：在左侧栏用户区上方显示**两条百分比**——套餐总剩余，
-以及 DeepSeek V4.1 Flash 的 10% 月度额度；同时标注峰谷时段，并提供「Step 5 老套餐」开关。
+以及 DeepSeek V4.1 Flash 的 10% 月度额度；同时标注峰谷时段，并可在设置页选择「新账号 / 老账号」。
 
 > **安装**：在 DSH 侧栏打开 **插件 → 添加插件**，粘贴仓库地址
 > `https://github.com/STARsyx5/dsh-stepfun-quota`，安装后点 **立即启用**。
@@ -41,7 +41,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 
 - **总剩余**：StepFun 官方 `GET https://api.stepfun.com/step_plan/v1/usage` 的 subscription Credit 桶
 - **DeepSeek 额度**：上限 = 套餐月度总额度 × 10%；默认按本机 DSH 账本 + 官方 Credit 价目现算，也可用官网显示的剩余百分比**预校对**
-- **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新套餐有峰谷；打开「老套餐」开关后 Step 5 无峰谷、DeepSeek 仍有峰谷
+- **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新账号有峰谷；老账号的 Step 官方模型无峰谷，但 DeepSeek 仍有峰谷（设置页可选账号类型）
 - **设置页**：接口密钥、模型连接、峰谷规则、额外节假日、DeepSeek 预校对、本机账本，按分组卡片呈现
 - **模型连接**：保存 Key 后把 Step Plan 支持的对话模型写入 DSH 的 `llm-pi-ai` 路由（provider id: `stepfun-plan`）
 
@@ -60,7 +60,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - 侧栏卡片突出**套餐剩余**与 **DeepSeek 剩余**两条百分比和进度条：StepFun 主色 `#00a9ff`，DeepSeek 蓝 `#4d6bfe`。
 - 峰谷信息合并到一行，显示当前时段（低谷 / 高峰 / 周末 / 节假日）、剩余时间、下一档切换时间和进度条；DeepSeek 与 Step 5 档位一致时合并显示，不一致时分行展示。
 - 卡片底部汇总今日 Credit 折算、缓存命中率与上次更新时间；点击卡片可手动刷新（带冷却与旋转反馈）。支持深色模式、窄侧栏、折叠态与 `prefers-reduced-motion`。
-- 设置页按「接口密钥 / 模型连接」「峰谷时段 / 额外节假日」「DeepSeek 预校对 / 本机账本」分组：滑动开关、双列账本统计、可折叠的模型详情、就地保存反馈、日期校验与失败重试。
+- 设置页按「接口密钥 / 模型连接」「账号类型 / 峰谷时段 / 额外节假日」「DeepSeek 预校对 / 本机账本」分组：账号类型分段选择、滑动开关、双列账本统计、可折叠的模型详情、就地保存反馈、日期校验与失败重试。
 - 总额度、剩余额度、`used_percent`、重置时间都直接来自官方 usage 接口。
 - 官方接口**不提供按模型明细**，所以 DeepSeek 的已用额度由本机 DSH 账本（`llm/stream` 实时记账 + 会话日志回填）
   按官方 Credit 价目现算：`input×1 + cacheRead×0.02 + output×4`（低谷），高峰 ×2。
@@ -74,12 +74,14 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 | 模型 | 时段 | 说明 |
 | --- | --- | --- |
 | DeepSeek V4.1 Flash | 周一至周五 09:00–12:00、14:00–18:00 | 高峰 Credit ×2；**法定节假日全天低谷** |
-| Step 5（新套餐） | 同上 | 高峰 Credit ×2；官方未给 Step 5 写节假日例外 |
-| Step 5（老套餐） | 无 | 2026-10-15 前已付费并保留权益：Step 5 不受分时扣减影响，全天平价 |
-| 其它 Step 模型 | 无 | 全天统一价 |
+| Step 5（新账号） | 同上 | 高峰 Credit ×2；官方未给 Step 5 写节假日例外 |
+| Step 官方模型（老账号） | 无 | 2026-10-15 前已付费并保留权益：不受分时扣减影响，全天平价 |
+| 其它 Step 模型（新账号） | 无 | 全天统一价 |
 
-**老套餐开关**在设置页：打开后 `tiers.step5 = null`，卡片显示「老套餐 · 无峰谷」，
+**账号类型**在设置页选择（默认「新账号」）：选「老账号」后 `tiers.step5 = null`，卡片显示「老账号 · 无峰谷」，
 而 DeepSeek 的峰谷条照常显示、倒计时每秒刷新。
+老账号只影响 Step 官方模型，DeepSeek 始终按峰谷计费。
+老账号指 2026-10-15 00:00（北京时间）前实际付费订阅 Step Plan、且调整生效时订阅仍有效的账号（详见[官方公告](https://platform.stepfun.com/docs/zh/announcements/step-plan-usage-adjustment)）。
 
 内置 2026、2027 年国务院办公厅公布的法定节假日表（`lib/host/schedule.js` 的 `DEFAULT_HOLIDAYS`）。
 设置页「额外节假日」可追加 `YYYY-MM-DD` 日期（逗号分隔）；保存时会校验格式，最多 200 个。
@@ -91,7 +93,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
   顶部显示已配置的 Key 尾部提示，可就地保存 / 清除。
 - **模型连接**：同步 Step Plan `/models` 里的对话模型（过滤语音等非聊天模型）到 `llm-pi-ai.providers.stepfun-plan`，
   Key 写入 DSH 凭据 `STEPFUN_STEP_PLAN_API_KEY`。提供「保存密钥后自动同步模型」开关、「立即同步」按钮和可展开的模型详情。
-- **峰谷时段**：展示北京时间峰谷规则与 DeepSeek / Step 5 的新老套餐说明。「Step 5 老套餐」开关只影响 Step 5 的峰谷计算，DeepSeek 始终按峰谷。
+- **峰谷时段**：用「新账号 / 老账号」选择账号类型，并展示北京时间峰谷规则。老账号只影响 Step 官方模型（无峰谷），DeepSeek 始终按峰谷计费。
 - **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
 - **DeepSeek 预校对**：填入官网显示的「DeepSeek 额度剩余」百分比（0–100），作为之后扣减本机新增用量的起点；可清除，周期或上限变化后自动失效。
 - **本机账本**：双列展示今日 / 本周期 tokens、Credit 折算（¥）、DeepSeek 账本、缓存命中率；「清空本机账本」带确认。
@@ -132,7 +134,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 | --- | --- | --- |
 | GET | `/usage` | 官方 usage 快照 + 两条百分比 + 峰谷 phase；`?refresh=1` 强制刷新（3 秒下限） |
 | GET | `/ledger` | 本机账本聚合（今日 / 本周期 / DeepSeek） |
-| GET/POST | `/settings` | 读取 / 保存设置（apiKey、oldPlan、extraHolidays、autoSync、deepseekCalibration） |
+| GET/POST | `/settings` | 读取 / 保存设置（apiKey、账号类型 oldPlan、extraHolidays、autoSync、deepseekCalibration） |
 | POST | `/ledger/reset` | 清空本机账本 |
 | GET | `/stream` | SSE：账本变化时推 `ledger` 事件（400ms 合并） |
 | GET | `/models` | 模型连接现状 |
@@ -143,7 +145,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 
 - `llm/stream` 监听器只看 `usage` chunk，不改流；按请求**开始时刻**判断峰谷。
 - 只统计 Step Plan 的调用：`model` 带 `stepfun-plan/` 前缀，或 provider 名含 `stepfun` / `step_plan`。
-- 本机账本存原始 token 桶，读取时按官方价目现算 Credit——切换老套餐开关后历史 Step 5 也会立即按新规则重算。
+- 本机账本存原始 token 桶，读取时按官方价目现算 Credit——切换账号类型后历史 Step 5 也会立即按新规则重算。
 - 启动 1.5 秒后从 `~/.dsh/sessions/**/session.v4.jsonl.zstd` 回填：
   按 zstd 魔数切多帧，读取 `assistant/message` 的 `data.usage` 与 `data.message.source`。
   用 coverage（本进程 live 覆盖区间）与 `sessionId#seq` seen 键去重，反复启动不会重复记账。
@@ -159,11 +161,11 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - `lib/host/backfill.js` — 会话日志回填（多帧 zstd）
 - `lib/client.js` — 侧栏卡片 + 设置页 + 字典
 - `locale/*.json` — 插件管理器显示用 meta
-- `test/run.mjs` — 19 个离线单测（`node test/run.mjs`）
+- `test/run.mjs` — 21 个离线单测（`node test/run.mjs`）
 
 ## 开发与测试
 
-- `node test/run.mjs` — 19 个离线单测（回填测试需要 Node ≥ 22.15 的 `zlib.zstdDecompressSync`）。
+- `node test/run.mjs` — 21 个离线单测（回填测试需要 Node ≥ 22.15 的 `zlib.zstdDecompressSync`）。
 - `node test/backfill-live-check.mjs` — 对本机 `~/.dsh/sessions` 做一次回填并打印汇总；可用 `DSH_SESSIONS_DIR` 指定会话目录。
 - `node test/host-smoke.mjs` — 在线冒烟测试，会调用真实 StepFun 接口；需要设置 `STEPFUN_STEP_PLAN_API_KEY` 环境变量，设置与账本只写入临时目录。
 
@@ -172,7 +174,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - 套餐与计费：https://platform.stepfun.com/docs/zh/step-plan/pricing
 - 查询套餐用量：https://platform.stepfun.com/docs/zh/step-plan/usage
 - API 定价：https://platform.stepfun.com/docs/zh/guides/pricing/details
-- 套餐调整公告（老套餐）：https://platform.stepfun.com/docs/zh/announcements/step-plan-usage-adjustment
+- 套餐调整公告（老账号权益）：https://platform.stepfun.com/docs/zh/announcements/step-plan-usage-adjustment
 - DeepSeek V4.1 Flash：https://platform.stepfun.com/docs/zh/guides/models/deepseek-v4-1-flash
 
 ## 已知限制
