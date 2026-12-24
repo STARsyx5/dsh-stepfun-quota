@@ -3,6 +3,42 @@
 DeepSeek Harness 的 StepFun Step Plan 侧栏挂件：在左侧栏用户区上方显示**两条百分比**——套餐总剩余，
 以及 DeepSeek V4.1 Flash 的 10% 月度额度；同时标注峰谷时段，并提供「Step 5 老套餐」开关。
 
+> **安装**：在 DSH 侧栏打开 **插件 → 添加插件**，粘贴仓库地址
+> `https://github.com/STARsyx5/dsh-stepfun-quota`，安装后点 **立即启用**。
+> 命令行：`dsh plugin --profile <profile> add github:STARsyx5/dsh-stepfun-quota`。
+> 完整步骤见 [安装](#安装)。
+
+## 安装
+
+**要求**：DSH `^0.3.0-rc.5`。
+
+### 在 DSH 界面中安装（推荐）
+
+1. 打开 DSH 左侧栏的 **插件 → 添加插件**（也可从下拉菜单选 **安装第三方插件**）。
+2. 粘贴本仓库地址 `https://github.com/STARsyx5/dsh-stepfun-quota`，按提示完成安装。
+3. 安装完成后点 **立即启用**；如果已关闭提示，在插件列表中找到 **StepFun 额度 / 用量** 并启用。
+4. 打开 **设置 → StepFun 额度**，填写 Step API Key 并保存。额度卡片随后出现在侧栏用户区上方。
+
+### 用命令行安装
+
+`dsh plugin` 会把参数转发给 pnpm，必须用 `--profile` 指定要安装到的 profile：
+
+```bash
+dsh plugin --profile <profile> add github:STARsyx5/dsh-stepfun-quota
+```
+
+`<profile>` 换成目标 profile 名称（例如 `desktop`、`web`）。请确认 `dsh --version` 符合上面的版本要求；
+若终端里的 DSH CLI 较旧（兼容性检查会拒绝安装），请改用 DSH 界面安装。
+
+也可以从 [Releases](https://github.com/STARsyx5/dsh-stepfun-quota/releases/latest) 下载 `dsh-stepfun-quota.tgz`，
+在 **添加插件** 里选择这个压缩包，或执行：
+
+```bash
+dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
+```
+
+## 功能
+
 - **总剩余**：StepFun 官方 `GET https://api.stepfun.com/step_plan/v1/usage` 的 subscription Credit 桶
 - **DeepSeek 额度**：上限 = 套餐月度总额度 × 10%；已用量按本机 DSH 账本 + 官方 Credit 价目现算
 - **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新套餐有峰谷；打开「老套餐」开关后 Step 5 无峰谷、DeepSeek 仍有峰谷
@@ -59,19 +95,12 @@ DeepSeek Harness 的 StepFun Step Plan 侧栏挂件：在左侧栏用户区上�
 - **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
 - **本机账本**：双列展示今日 / 本周期 tokens、Credit 折算（¥）、DeepSeek 已用、缓存命中率；「清空本机账本」带确认。
 
-## 安装
-
-在工作区里是一个普通的 DSH bundle 包（`dsh.bundle.patch` 指向 `cordis.patch.yml`）。
-
-在 DSH 的 **插件 → 添加插件** 选择本目录；或由 Host 的 plugin_manager 安装本目录。
-安装后：设置 → **StepFun 额度** 填写 Step API Key；侧栏 footer 会在用户区上方出现额度卡片。
-
-`engines.dsh` 是 `^0.3.0-rc.5`（当前运行版本）。
-
 ## 打包 / 分发
 
-- 在 `dsh-stepfun-quota` 目录执行 `npm pack --pack-destination ..`，生成 `dsh-stepfun-quota-1.1.0.tgz`。
-- 安装 tarball：`dsh plugin add ./dsh-stepfun-quota-1.1.0.tgz`，或在 DSH 的插件页选择这个 tgz。
+- 维护者在仓库目录执行 `npm pack --pack-destination ..`，生成 `dsh-stepfun-quota-<version>.tgz`；
+  上传到 GitHub Release 时使用附件名 `dsh-stepfun-quota.tgz`，上面的 Releases 链接会指向最新一版。
+- 安装 tgz：在 DSH 的 **添加插件** 里选择该文件，或执行
+  `dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz`。
 - **包内不含任何 API Key**：默认 `apiKey` 为空，首次使用要在 **设置 → StepFun 额度** 自己输入 Step API Key。
   Key 只保存在本机 `~/.dsh/dsh-stepfun-quota.json`；`~/.dsh/dsh-stepfun-quota-ledger.json` 也是本机数据，都不进包。
 

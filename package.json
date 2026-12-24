@@ -35,7 +35,8 @@
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
-    "docs"
+    "docs",
+    "screenshots.json"
   ],
   "engines": {
     "node": ">=20",
