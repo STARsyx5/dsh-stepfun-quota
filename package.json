@@ -1,7 +1,7 @@
 {
   "name": "dsh-stepfun-quota",
-  "version": "1.1.0",
-  "description": "StepFun Step Plan 额度与峰谷挂件：侧栏显示总剩余百分比和 DeepSeek 10% 月度额度，标注 DeepSeek 的峰谷时段，支持 Step 5 老套餐开关（老套餐 Step 5 无峰谷，DeepSeek 仍有峰谷），并带本机用量账本、设置页和模型连接同步。Quota and peak/off-peak widget for StepFun Step Plan: total and DeepSeek 10% quota bars, DeepSeek peak annotations, a Step 5 legacy-plan switch, a local usage ledger, a settings section and model-route sync.",
+  "version": "1.2.0",
+  "description": "StepFun Step Plan 额度与峰谷挂件：侧栏显示总剩余百分比和 DeepSeek 10% 月度额度，标注 DeepSeek 的峰谷时段，支持 Step 5 老套餐开关（老套餐 Step 5 无峰谷，DeepSeek 仍有峰谷），并带本机用量账本、设置页和模型连接同步，支持用当前实际剩余预校对 DeepSeek 额度。Quota and peak/off-peak widget for StepFun Step Plan: total and DeepSeek 10% quota bars, DeepSeek peak annotations, a Step 5 legacy-plan switch, a local usage ledger, a settings section, model-route sync, and manual calibration of the DeepSeek remaining quota.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -12,6 +12,7 @@
     "usage",
     "peak-offpeak",
     "deepseek",
+    "calibration",
     "widget",
     "sidebar"
   ],
@@ -56,7 +57,7 @@
   "dshhub": {
     "schemaVersion": 1,
     "displayName": "StepFun 额度 / 用量",
-    "summary": "StepFun Step Plan 侧栏卡片：总剩余与 DeepSeek 10% 额度两条百分比、DeepSeek 峰谷时段标注、Step 5 老套餐开关、本机账本与模型连接。",
+    "summary": "StepFun Step Plan 侧栏卡片：总剩余与 DeepSeek 10% 额度两条百分比、DeepSeek 峰谷时段标注、Step 5 老套餐开关、DeepSeek 剩余额度预校对、本机账本与模型连接。",
     "categories": [
       "费用",
       "Web UI",

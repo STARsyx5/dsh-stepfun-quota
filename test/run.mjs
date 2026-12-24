@@ -9,6 +9,7 @@ import {
 import { canonicalModel, creditsOf, isStepfunCall, rateOf } from "../lib/host/pricing.js";
 import { Ledger } from "../lib/host/ledger.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
+import { normalizeCalibration, snapshotOf } from "../lib/host/index.js";
 
 let passed = 0;
 let failed = 0;
@@ -155,6 +156,65 @@ await test("peak windows count is 2", () => {
   assert.equal(PEAK_WINDOWS.length, 2);
   assert.equal(dateKeyOfDay(dayIndexAt(at("2026-12-24T12:52:00+08:00"))), "2026-12-24");
   assert.equal(weekdayOfDay(dayIndexAt(at("2026-12-24T12:52:00+08:00"))), 4);
+});
+
+await test("calibration subtracts only DeepSeek credits recorded after it", () => {
+  const ledger = new Ledger(path.join(tmp, "calibration.json"));
+  ledger.account({ atMs: at("2026-12-24T10:00:00+08:00"), model: "stepfun-plan/deepseek-v4.1-flash", input: 1000, cacheRead: 0, cacheWrite: 0, output: 100, calls: 1, key: "cal#1" });
+  ledger.account({ atMs: at("2026-12-24T12:30:00+08:00"), model: "stepfun-plan/deepseek-v4.1-flash", input: 2000, cacheRead: 0, cacheWrite: 0, output: 100, calls: 1, key: "cal#2" });
+  const cycleEndMs = at("2026-12-26T18:42:19+08:00");
+  const cycleStartMs = oneMonthBefore(cycleEndMs);
+  const since = ledger.snapshot(at("2026-12-24T13:00:00+08:00"), cycleStartMs, cycleEndMs, { oldPlan: false, holidays: HOLIDAYS, sinceMs: at("2026-12-24T11:00:00+08:00") });
+  assert.equal(since.cycle.deepseekSinceCredits, 2400);
+  assert.equal(since.cycle.deepseekSinceCalls, 1);
+  const payload = { quota: { credit_buckets: [{ type: "subscription", total: 100000, remaining: 100000, used_percent: 0, resets_at_ms: cycleEndMs, expires_at_ms: cycleEndMs }] } };
+  const calibration = normalizeCalibration({ atMs: at("2026-12-24T11:00:00+08:00"), remainingCredits: 5000, capCredits: 10000, cycleEndMs });
+  assert.ok(calibration);
+  const snap = snapshotOf(payload, at("2026-12-24T13:00:00+08:00"), { oldPlan: false, extraHolidays: [], deepseekCalibration: calibration }, ledger);
+  assert.equal(snap.deepseek.capCredits, 10000);
+  assert.equal(snap.deepseek.ledgerCredits, 5200);
+  assert.equal(snap.deepseek.remainingCredits, 2600);
+  assert.equal(snap.deepseek.usedCredits, 7400);
+  assert.equal(snap.deepseek.calibration.addedCredits, 2400);
+  assert.equal(snap.deepseek.calibration.addedCalls, 1);
+  assert.equal(snap.deepseek.calibrationStale, null);
+  ledger.close();
+});
+
+await test("calibration expires when the cycle or DeepSeek cap changes", () => {
+  const ledger = new Ledger(path.join(tmp, "calibration.json"));
+  const cycleEndMs = at("2026-12-26T18:42:19+08:00");
+  const calibration = normalizeCalibration({ atMs: at("2026-12-24T11:00:00+08:00"), remainingCredits: 5000, capCredits: 10000, cycleEndMs });
+  const settings = { oldPlan: false, extraHolidays: [], deepseekCalibration: calibration };
+  const now = at("2026-12-24T13:00:00+08:00");
+  const nextCycle = { quota: { credit_buckets: [{ type: "subscription", total: 100000, remaining: 95000, resets_at_ms: at("2027-01-26T18:42:19+08:00") }] } };
+  const cycleSnap = snapshotOf(nextCycle, now, settings, ledger);
+  assert.equal(cycleSnap.deepseek.calibration, null);
+  assert.equal(cycleSnap.deepseek.calibrationStale, "cycle");
+  assert.equal(cycleSnap.deepseek.remainingCredits, 10000);
+  assert.equal(cycleSnap.deepseek.ledgerCredits, 0);
+  const nextCap = { quota: { credit_buckets: [{ type: "subscription", total: 200000, remaining: 190000, resets_at_ms: cycleEndMs }] } };
+  const capSnap = snapshotOf(nextCap, now, settings, ledger);
+  assert.equal(capSnap.deepseek.calibration, null);
+  assert.equal(capSnap.deepseek.calibrationStale, "cap");
+  assert.equal(capSnap.deepseek.remainingCredits, 14800);
+  ledger.close();
+});
+
+await test("calibration clamps at zero and normalizeCalibration rejects invalid values", () => {
+  assert.equal(normalizeCalibration(null), null);
+  assert.equal(normalizeCalibration({ atMs: 0, remainingCredits: 1, capCredits: 1, cycleEndMs: 1 }), null);
+  const clamped = normalizeCalibration({ atMs: 10, remainingCredits: 20, capCredits: 10, cycleEndMs: 30 });
+  assert.equal(clamped.remainingCredits, 10);
+  const ledger = new Ledger(path.join(tmp, "calibration-zero.json"));
+  ledger.account({ atMs: at("2026-12-24T12:30:00+08:00"), model: "stepfun-plan/deepseek-v4.1-flash", input: 2000, cacheRead: 0, cacheWrite: 0, output: 100, calls: 1, key: "cal#3" });
+  const cycleEndMs = at("2026-12-26T18:42:19+08:00");
+  const calibration = normalizeCalibration({ atMs: at("2026-12-24T11:00:00+08:00"), remainingCredits: 1000, capCredits: 10000, cycleEndMs });
+  const payload = { quota: { credit_buckets: [{ type: "subscription", total: 100000, remaining: 100000, resets_at_ms: cycleEndMs }] } };
+  const snap = snapshotOf(payload, at("2026-12-24T13:00:00+08:00"), { oldPlan: false, extraHolidays: [], deepseekCalibration: calibration }, ledger);
+  assert.equal(snap.deepseek.remainingCredits, 0);
+  assert.equal(snap.deepseek.usedCredits, 10000);
+  ledger.close();
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });
