@@ -9,7 +9,7 @@ import {
 import { canonicalModel, creditsOf, isStepfunCall, rateOf } from "../lib/host/pricing.js";
 import { Ledger } from "../lib/host/ledger.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
-import { normalizeCalibration, snapshotOf } from "../lib/host/index.js";
+import { calibrationFromPercent, normalizeCalibration, snapshotOf } from "../lib/host/index.js";
 
 let passed = 0;
 let failed = 0;
@@ -215,6 +215,20 @@ await test("calibration clamps at zero and normalizeCalibration rejects invalid 
   assert.equal(snap.deepseek.remainingCredits, 0);
   assert.equal(snap.deepseek.usedCredits, 10000);
   ledger.close();
+});
+
+
+await test("calibration accepts the official remaining percentage", () => {
+  const cycleEndMs = at("2026-12-26T18:42:19+08:00");
+  const atMs = at("2026-12-24T11:00:00+08:00");
+  const cal = calibrationFromPercent(10000, 96, atMs, cycleEndMs);
+  assert.equal(cal.remainingCredits, 9600);
+  assert.equal(cal.capCredits, 10000);
+  assert.equal(calibrationFromPercent(10000, 0, atMs, cycleEndMs).remainingCredits, 0);
+  assert.equal(calibrationFromPercent(10000, 100, atMs, cycleEndMs).remainingCredits, 10000);
+  assert.equal(calibrationFromPercent(10000, 101, atMs, cycleEndMs), null);
+  assert.equal(calibrationFromPercent(10000, -1, atMs, cycleEndMs), null);
+  assert.equal(calibrationFromPercent(10000, "abc", atMs, cycleEndMs), null);
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

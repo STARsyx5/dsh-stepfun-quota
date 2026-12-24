@@ -40,7 +40,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 ## 功能
 
 - **总剩余**：StepFun 官方 `GET https://api.stepfun.com/step_plan/v1/usage` 的 subscription Credit 桶
-- **DeepSeek 额度**：上限 = 套餐月度总额度 × 10%；默认按本机 DSH 账本 + 官方 Credit 价目现算，也可用当前实际剩余**预校对**
+- **DeepSeek 额度**：上限 = 套餐月度总额度 × 10%；默认按本机 DSH 账本 + 官方 Credit 价目现算，也可用官网显示的剩余百分比**预校对**
 - **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新套餐有峰谷；打开「老套餐」开关后 Step 5 无峰谷、DeepSeek 仍有峰谷
 - **设置页**：接口密钥、模型连接、峰谷规则、额外节假日、DeepSeek 预校对、本机账本，按分组卡片呈现
 - **模型连接**：保存 Key 后把 Step Plan 支持的对话模型写入 DSH 的 `llm-pi-ai` 路由（provider id: `stepfun-plan`）
@@ -93,24 +93,24 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
   Key 写入 DSH 凭据 `STEPFUN_STEP_PLAN_API_KEY`。提供「保存密钥后自动同步模型」开关、「立即同步」按钮和可展开的模型详情。
 - **峰谷时段**：展示北京时间峰谷规则与 DeepSeek / Step 5 的新老套餐说明。「Step 5 老套餐」开关只影响 Step 5 的峰谷计算，DeepSeek 始终按峰谷。
 - **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
-- **DeepSeek 预校对**：填入当前实际剩余（¥），作为之后扣减本机新增用量的起点；可清除，周期或上限变化后自动失效。
+- **DeepSeek 预校对**：填入官网显示的「DeepSeek 额度剩余」百分比（0–100），作为之后扣减本机新增用量的起点；可清除，周期或上限变化后自动失效。
 - **本机账本**：双列展示今日 / 本周期 tokens、Credit 折算（¥）、DeepSeek 账本、缓存命中率；「清空本机账本」带确认。
 
 ## DeepSeek 剩余额度预校对
 
 官方 usage 接口只有总额度，不提供 DeepSeek 的按模型明细。StepFun 用户中心的
-「用量和费用 → 使用详情 → Step Plan」会列出各模型的 Credit 用量。
+「用量和费用 → 使用详情 → Step Plan」会显示「DeepSeek 额度剩余 XX%」（例如 96%）。
 
 如果本机账本的估算有偏差（比如之前用过其它设备/客户端，或插件安装前已有调用），可以在
-**设置 → StepFun 额度 → DeepSeek 剩余额度预校对** 填入当前实际剩余：
+**设置 → StepFun 额度 → DeepSeek 剩余额度预校对** 直接填入官网显示的剩余百分比：
 
 ![DeepSeek 剩余额度预校对](docs/calibration-preview.png)
 
 1. 打开 [StepFun 用户中心](https://platform.stepfun.com/account-overview) → 用量和费用 → 使用详情 → Step Plan。
-2. 找到本周期 DeepSeek V4.1 Flash 的 Credit 用量，算 `当前剩余 = 本月总额度 × 10% − DeepSeek 已用`（1 元 = 1,000,000 Credit）。
-3. 把结果填成「当前实际剩余（¥）」并保存预校对。
+2. 找到「DeepSeek 额度剩余」的百分比（例如 `96%`）。
+3. 在设置页填入 `96` 并保存预校对。
 
-预校对只保存一个起点：之后按本机新增的 DeepSeek 调用扣减，预校对之前的本机账本记录不会重复扣。
+预校对会按官网百分比换算成 Credit 并保存为起点：之后按本机新增的 DeepSeek 调用扣减，预校对之前的本机账本记录不会重复扣。
 它只在本周期、且本月 DeepSeek 上限未变时生效；周期重置或上限变化后自动失效，需要重新预校对。
 清除预校对会恢复为纯本机账本估算。预校对之后其它设备或客户端的用量仍无法计入。
 生效时侧栏的 DeepSeek 行显示「已预校对」，hover 提示会注明校准时间。
@@ -159,11 +159,11 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - `lib/host/backfill.js` — 会话日志回填（多帧 zstd）
 - `lib/client.js` — 侧栏卡片 + 设置页 + 字典
 - `locale/*.json` — 插件管理器显示用 meta
-- `test/run.mjs` — 18 个离线单测（`node test/run.mjs`）
+- `test/run.mjs` — 19 个离线单测（`node test/run.mjs`）
 
 ## 开发与测试
 
-- `node test/run.mjs` — 18 个离线单测（回填测试需要 Node ≥ 22.15 的 `zlib.zstdDecompressSync`）。
+- `node test/run.mjs` — 19 个离线单测（回填测试需要 Node ≥ 22.15 的 `zlib.zstdDecompressSync`）。
 - `node test/backfill-live-check.mjs` — 对本机 `~/.dsh/sessions` 做一次回填并打印汇总；可用 `DSH_SESSIONS_DIR` 指定会话目录。
 - `node test/host-smoke.mjs` — 在线冒烟测试，会调用真实 StepFun 接口；需要设置 `STEPFUN_STEP_PLAN_API_KEY` 环境变量，设置与账本只写入临时目录。
 
@@ -177,7 +177,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 
 ## 已知限制
 
-- DeepSeek 百分比默认是**本机账本估算**，不是 StepFun 官方按模型统计。可在设置页用当前实际剩余做预校对；预校对只修正起点，之后仍只扣本机新增调用，其它设备/客户端的用量不会计入。
+- DeepSeek 百分比默认是**本机账本估算**，不是 StepFun 官方按模型统计。可在设置页用官网显示的剩余百分比做预校对；预校对只修正起点，之后仍只扣本机新增调用，其它设备/客户端的用量不会计入。
 - 回填使用日志的写入时间（≈ 调用完成时刻）作为峰谷判定时刻；实时监听使用请求开始时刻（与官方扣费一致）。
   跨越峰谷边界的极少数调用可能差一档。
 - 官方接口的 `quota.windows` 目前为空；本插件只用 `credit_buckets` 的 subscription 桶作为总剩余。
