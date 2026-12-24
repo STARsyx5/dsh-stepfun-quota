@@ -1,6 +1,6 @@
 {
   "name": "dsh-stepfun-quota",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "StepFun Step Plan 额度与峰谷挂件：侧栏显示总剩余百分比和 DeepSeek 10% 月度额度，标注 DeepSeek 的峰谷时段，支持 Step 5 老套餐开关（老套餐 Step 5 无峰谷，DeepSeek 仍有峰谷），并带本机用量账本、设置页和模型连接同步。Quota and peak/off-peak widget for StepFun Step Plan: total and DeepSeek 10% quota bars, DeepSeek peak annotations, a Step 5 legacy-plan switch, a local usage ledger, a settings section and model-route sync.",
   "keywords": [
     "dsh",

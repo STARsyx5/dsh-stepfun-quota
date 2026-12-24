@@ -5,26 +5,26 @@ DeepSeek Harness 的 StepFun Step Plan 侧栏挂件：在左侧栏用户区上�
 
 - **总剩余**：StepFun 官方 `GET https://api.stepfun.com/step_plan/v1/usage` 的 subscription Credit 桶
 - **DeepSeek 额度**：上限 = 套餐月度总额度 × 10%；已用量按本机 DSH 账本 + 官方 Credit 价目现算
-- **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新套餐有峰谷；勾选「老套餐」后 Step 5 无峰谷、DeepSeek 仍有峰谷
-- **设置页**：API Key、老套餐开关、峰谷规则说明、本机账本、额外节假日、模型连接同步
+- **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新套餐有峰谷；打开「老套餐」开关后 Step 5 无峰谷、DeepSeek 仍有峰谷
+- **设置页**：接口密钥、模型连接、峰谷规则、额外节假日、本机账本，按分组卡片呈现
 - **模型连接**：保存 Key 后把 Step Plan 支持的对话模型写入 DSH 的 `llm-pi-ai` 路由（provider id: `stepfun-plan`）
 
-## 两条百分比
+## 界面预览
 
-![StepFun 额度卡片](docs/preview.png)
+侧栏卡片（浅色 / 深色）：
 
-```
-总剩余                                  86.7%
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-2天 5时后重置          ¥6,933.17 / ¥8,000.00
-DeepSeek 额度                           98.6%
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-已用 ¥10.82 · 上限 ¥800.00           本机账本
-```
+![StepFun 额度卡片（浅色 / 深色）](docs/preview.png)
 
-- 总剩余条和 StepFun 图标用 StepFun 主色 `#00a9ff`；DeepSeek 额度条用 DeepSeek 蓝 `#4d6bfe`。
-- 峰谷文字行下方是**当前时段向下一档转换的进度条**（低谷绿 / 高峰琥珀）。
+设置页：
 
+![StepFun 额度设置页](docs/settings-preview.png)
+
+> 预览图使用演示数据。
+
+- 侧栏卡片突出**套餐剩余**与 **DeepSeek 剩余**两条百分比和进度条：StepFun 主色 `#00a9ff`，DeepSeek 蓝 `#4d6bfe`。
+- 峰谷信息合并到一行，显示当前时段（低谷 / 高峰 / 周末 / 节假日）、剩余时间、下一档切换时间和进度条；DeepSeek 与 Step 5 档位一致时合并显示，不一致时分行展示。
+- 卡片底部汇总今日 Credit 折算、缓存命中率与上次更新时间；点击卡片可手动刷新（带冷却与旋转反馈）。支持深色模式、窄侧栏、折叠态与 `prefers-reduced-motion`。
+- 设置页按「接口密钥 / 模型连接」「峰谷时段 / 额外节假日」「本机账本」分组：滑动开关、双列账本统计、可折叠的模型详情、就地保存反馈、日期校验与失败重试。
 - 总额度、剩余额度、`used_percent`、重置时间都直接来自官方 usage 接口。
 - 官方接口**不提供按模型明细**，所以 DeepSeek 的已用额度由本机 DSH 账本（`llm/stream` 实时记账 + 会话日志回填）
   按官方 Credit 价目现算：`input×1 + cacheRead×0.02 + output×4`（低谷），高峰 ×2。
@@ -42,21 +42,22 @@ DeepSeek 额度                           98.6%
 | Step 5（老套餐） | 无 | 2026-10-15 前已付费并保留权益：Step 5 不受分时扣减影响，全天平价 |
 | 其它 Step 模型 | 无 | 全天统一价 |
 
-**老套餐开关**在设置页：勾选后 `tiers.step5 = null`，卡片显示「Step 5 老套餐 · 无峰谷」，
+**老套餐开关**在设置页：打开后 `tiers.step5 = null`，卡片显示「老套餐 · 无峰谷」，
 而 DeepSeek 的峰谷条照常显示、倒计时每秒刷新。
 
 内置 2026、2027 年国务院办公厅公布的法定节假日表（`lib/host/schedule.js` 的 `DEFAULT_HOLIDAYS`）。
-设置页「额外节假日」可追加 YYYY-MM-DD 日期（逗号分隔）。
+设置页「额外节假日」可追加 `YYYY-MM-DD` 日期（逗号分隔）；保存时会校验格式，最多 200 个。
 
 ## 设置页
 
-- **Step API Key**：默认不保存任何 Key，必须由用户在设置页自己填写；填写后保存在 `~/.dsh/dsh-stepfun-quota.json`（仅本机可读）。接口要求**裸** `Authorization: <key>`；
-  官方文档写的 Bearer 在 Step Plan 端点实测会 401。
-- **老套餐**：只影响 Step 5 的峰谷计算，DeepSeek 始终按峰谷。
-- **本机账本**：今日 / 本周期 tokens、Credit 折算（¥）、DeepSeek 已用、缓存命中率；可清空。
+- **接口密钥**：默认不保存任何 Key，必须由用户在设置页自己填写；填写后保存在 `~/.dsh/dsh-stepfun-quota.json`（仅本机可读）。
+  接口要求**裸** `Authorization: <key>`；官方文档写的 Bearer 在 Step Plan 端点实测会 401。
+  顶部显示已配置的 Key 尾部提示，可就地保存 / 清除。
 - **模型连接**：同步 Step Plan `/models` 里的对话模型（过滤语音等非聊天模型）到 `llm-pi-ai.providers.stepfun-plan`，
-  Key 写入 DSH 凭据 `STEPFUN_STEP_PLAN_API_KEY`。
-- **额外节假日**：追加到内置节假日表。
+  Key 写入 DSH 凭据 `STEPFUN_STEP_PLAN_API_KEY`。提供「保存密钥后自动同步模型」开关、「立即同步」按钮和可展开的模型详情。
+- **峰谷时段**：展示北京时间峰谷规则与 DeepSeek / Step 5 的新老套餐说明。「Step 5 老套餐」开关只影响 Step 5 的峰谷计算，DeepSeek 始终按峰谷。
+- **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
+- **本机账本**：双列展示今日 / 本周期 tokens、Credit 折算（¥）、DeepSeek 已用、缓存命中率；「清空本机账本」带确认。
 
 ## 安装
 
@@ -69,8 +70,8 @@ DeepSeek 额度                           98.6%
 
 ## 打包 / 分发
 
-- 在 `dsh-stepfun-quota` 目录执行 `npm pack --pack-destination ..`，生成 `dsh-stepfun-quota-1.0.0.tgz`。
-- 安装 tarball：`dsh plugin add ./dsh-stepfun-quota-1.0.0.tgz`，或在 DSH 的插件页选择这个 tgz。
+- 在 `dsh-stepfun-quota` 目录执行 `npm pack --pack-destination ..`，生成 `dsh-stepfun-quota-1.1.0.tgz`。
+- 安装 tarball：`dsh plugin add ./dsh-stepfun-quota-1.1.0.tgz`，或在 DSH 的插件页选择这个 tgz。
 - **包内不含任何 API Key**：默认 `apiKey` 为空，首次使用要在 **设置 → StepFun 额度** 自己输入 Step API Key。
   Key 只保存在本机 `~/.dsh/dsh-stepfun-quota.json`；`~/.dsh/dsh-stepfun-quota-ledger.json` 也是本机数据，都不进包。
 
