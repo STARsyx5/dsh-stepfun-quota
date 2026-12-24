@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "StepFun 额度 / 用量",
+    "description": "在左侧栏用户区上方显示 StepFun Step Plan 的总剩余额度和 DeepSeek 的 10% 月度额度两条百分比；标注 DeepSeek 峰谷时段；可切换 Step 5 老套餐（老套餐 Step 5 无峰谷，DeepSeek 依旧有峰谷）；附设置页、本机账本与模型连接同步。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "StepFun quota / usage",
+    "description": "Shows two sidebar percentages for StepFun Step Plan — total quota and DeepSeek's 10% monthly quota — with DeepSeek peak/off-peak annotations and a Step 5 legacy-plan switch (legacy Step 5 is flat; DeepSeek still has peak hours), plus a settings section, local ledger and model-route sync.",
+    "detail": "docs/DETAIL.md"
+  }
+}

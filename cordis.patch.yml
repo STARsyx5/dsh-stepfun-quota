@@ -1,0 +1,8 @@
+# dsh-stepfun-quota — 插入 bundle 条目。
+#
+# host 半侧注册 /api/dsh-stepfun-quota/* 路由、包住 llm/stream 记本机账本、
+# 读取 Step Plan 官方 usage 接口并计算峰谷 / DeepSeek 10% 上限；
+# client 半侧注册 sidebar.footer.action 挂件与 settings.section 设置分区。
+- insert:
+    - id: dsh-stepfun-quota
+      name: dsh-stepfun-quota

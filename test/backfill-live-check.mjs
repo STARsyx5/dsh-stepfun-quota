@@ -1,0 +1,13 @@
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { Ledger } from '../lib/host/ledger.js';
+import { backfillFromSessions } from '../lib/host/backfill.js';
+import { holidaysOf } from '../lib/host/schedule.js';
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'sfq-backfill-'));
+const ledger=new Ledger(path.join(tmp,'ledger.json'));
+const sessionsRoot=process.env.DSH_SESSIONS_DIR || path.join(os.homedir(), '.dsh', 'sessions');
+const t0=Date.now(); const s=backfillFromSessions({ledger, sessionsRoot, nowMs:Date.now(), retentionDays:60, oldPlan:false, holidays:holidaysOf([])});
+console.log('summary',JSON.stringify(s),'ms',Date.now()-t0);
+const snap=ledger.snapshot(Date.now(), Date.now()-30*86400000, Date.now()+86400000, {oldPlan:false, holidays:holidaysOf([])});
+console.log('deepseekCredits',snap.cycle.deepseekCredits,'calls',snap.cycle.deepseekCalls,'tokens',snap.cycle.deepseekTokens,'entries',ledger.doc.entries.length);
+console.log('today',JSON.stringify(snap.today));
+ledger.close(); fs.rmSync(tmp,{recursive:true,force:true});
