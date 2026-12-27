@@ -10,7 +10,7 @@ DeepSeek Harness 的 StepFun Step Plan 侧栏挂件：在左侧栏用户区上�
 
 ## 安装
 
-**要求**：DSH `^0.3.0-rc.5`。
+**要求**：DSH `^0.3.0-rc.5 || ^0.4.0-rc.1`。
 
 ### 在 DSH 界面中安装（推荐）
 
@@ -95,7 +95,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
   Key 写入 DSH 凭据 `STEPFUN_STEP_PLAN_API_KEY`。提供「保存密钥后自动同步模型」开关、「立即同步」按钮和可展开的模型详情。
 - **峰谷时段**：用「新账号 / 老账号」选择账号类型，并展示北京时间峰谷规则。老账号只影响 Step 官方模型（无峰谷），DeepSeek 始终按峰谷计费。
 - **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
-- **DeepSeek 数据来源**：默认本地估算；可切换网页登录模式，直接在当前界面登录 StepFun 官网并自动读取官网 Dashboard 的按模型用量；也可手动填写 `web_id` 与 Cookie（见下文）。
+- **DeepSeek 数据来源**：默认本地估算。切换到官网登录模式后，插件自动读取各模型用量，也可手动填写 `web_id` 与 Cookie（见下文）。
 - **DeepSeek 预校对**：填入官网显示的「DeepSeek 额度剩余」百分比（0–100），作为之后扣减本机新增用量的起点；可清除，周期或上限变化后自动失效。
 - **本机账本**展示今日与本周期的调用量、折算金额和缓存命中率。确认清空后，重启时只回填清空之后的日志。
 
@@ -120,11 +120,11 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 
 ## 网页登录模式（可选，默认关闭）
 
-打开 **设置 → StepFun 额度 → 用量概览**，在「DeepSeek 数据来源」中选择 **官网用量**，点击 **登录 StepFun 官网**，在内嵌窗口完成登录。
+打开 **设置 → StepFun 额度 → 用量概览**，在「DeepSeek 数据来源」中选择 **官网用量**，点击 **登录 StepFun 官网**。在安装了 Edge 或 Chrome 的 Windows 桌面端，插件会打开独立的官网窗口。完成登录并通过验证后，窗口自动关闭。
 
-- 看到「登录会话已保存在本机，重启后自动复用」后，下次启动会自动使用已验证的 `web_id` 和 Cookie。登录失效时点击「重新登录」即可。
+- 看到「登录会话已保存在本机，重启后自动复用」后，插件会在启动时恢复登录，并在读取用量时保存官网更新的 Cookie。会话由官网决定有效期，官网确认失效时才提示重新登录。
 - 网络中断或官网暂时不可用时，插件保留已保存的会话，暂时显示已预校对的余额或本机估算，随后自动重试。
-- 若内嵌页只能提供用量快照，设置页会提示快照最长有效 30 分钟。快照在订阅周期结束或重启时失效。可重新打开登录页，或用下方的手动方式保存完整会话。
+- 内嵌登录作为备用方式。如果只能读取本期用量，插件会保留带时间的「官网快照」，重启后仍可查看，跨周期自动失效。点击「连接官网会话」或手动填写登录信息即可启用自动更新。
 - 「清除登录信息」会删除插件保存的会话和快照，切回「本机估算」。
 
 网页登录模式使用 platform.stepfun.com 的 Dashboard 接口（与官网页面发出的请求一致）：
@@ -164,6 +164,7 @@ Cookie 含登录凭据。插件把验证通过的会话以明文保存在本机 
 | GET | `/usage` | 官方 usage 快照 + 两条百分比 + 峰谷 phase；`?refresh=1` 强制刷新（3 秒下限） |
 | GET | `/ledger` | 本机账本聚合（今日 / 本周期 / DeepSeek） |
 | GET/POST | `/settings` | 读取 / 保存设置（apiKey、oldPlan、extraHolidays、autoSync、deepseekCalibration、deepseekSource、webSession；Cookie 不回传） |
+| POST | `/web-login/start` | 打开独立官网窗口，验证并在本机保存登录会话，只返回保存状态 |
 | POST | `/web-login/capture` | 验证内嵌登录会话并返回 `sessionSaved`。需要快照时返回当期起点 `snapshotStartMs`，供内嵌页读取明细后再提交 |
 | POST | `/ledger/reset` | 清空本机账本 |
 | GET | `/stream` | SSE：账本变化时推 `ledger` 事件（400ms 合并） |
@@ -181,7 +182,7 @@ Cookie 含登录凭据。插件把验证通过的会话以明文保存在本机 
   用 coverage（本进程 live 覆盖区间）与 `sessionId#seq` seen 键去重，反复启动不会重复记账。
 - 账本文件：`~/.dsh/dsh-stepfun-quota-ledger.json`（保留 60 天）。
 - 预校对保存在 settings 的 `deepseekCalibration`（`atMs` / `remainingCredits` / `capCredits` / `cycleEndMs`）；只计 `atMs` 之后、同一周期内且上限一致时的 DeepSeek 账本 Credit。
-- 选择官网用量后，成功结果缓存 5 分钟，独立快照最长缓存 30 分钟，两者均在周期结束时失效。`deepseek.webErrorCode` 中，`web-login-invalid` 表示官网拒绝登录会话，`web-source-error` 表示用量读取异常，15 秒后可再次请求。
+- 选择官网用量后，成功的用量查询缓存 5 分钟。登录会话独立保存，跨周期可继续使用。`deepseek.webErrorCode` 中，`web-login-invalid` 表示官网拒绝登录会话，`web-source-error` 表示用量读取异常，15 秒后可再次请求。
 
 ## 文件
 
@@ -210,7 +211,7 @@ Cookie 含登录凭据。插件把验证通过的会话以明文保存在本机 
 
 ## 已知限制
 
-- DeepSeek 默认按本机账本估算。预校对只修正起点，之后仅扣本机新增调用。跨设备用量需选择「官网用量」，该模式依赖官网接口与登录态。若登录凭据仅通过 `HttpOnly` Cookie 提供，内嵌页只能提供本次快照。
+- DeepSeek 默认按本机账本估算。预校对只修正起点，之后仅扣本机新增调用。跨设备用量需选择「官网用量」。独立窗口支持官网使用的 `HttpOnly` Cookie，内嵌页受宿主浏览器分区限制。
 - 回填使用日志的写入时间（≈ 调用完成时刻）作为峰谷判定时刻；实时监听使用请求开始时刻（与官方扣费一致）。
   跨越峰谷边界的极少数调用可能差一档。
 - 官方接口的 `quota.windows` 目前为空；本插件只用 `credit_buckets` 的 subscription 桶作为总剩余。

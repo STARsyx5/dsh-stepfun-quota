@@ -1,6 +1,6 @@
 {
   "name": "dsh-stepfun-quota",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "StepFun Step Plan 额度与峰谷挂件：侧栏显示总剩余百分比和 DeepSeek 10% 月度额度，标注 DeepSeek 的峰谷时段，可在设置页选择新账号 / 老账号（老账号的 Step 官方模型无峰谷，DeepSeek 仍有峰谷），并带本机用量账本、设置页和模型连接同步，支持用当前实际剩余预校对 DeepSeek 额度，可直接在设置页登录 StepFun 官网并保存会话，用官网 Dashboard 的按模型用量直接计算。Quota and peak/off-peak widget for StepFun Step Plan: total and DeepSeek 10% quota bars, DeepSeek peak annotations, a new/old account selector (old accounts bill Step official models flat while DeepSeek still has peak hours), a local usage ledger, a settings section, model-route sync, manual calibration of the DeepSeek remaining quota, an optional in-app website-login mode with saved sessions that uses the official Dashboard's per-model usage.",
   "keywords": [
     "dsh",
@@ -20,6 +20,10 @@
     "login-session"
   ],
   "type": "module",
+  "dependencies": {
+    "undici": "^6.29.1",
+    "playwright-core": "^1.64.1"
+  },
   "main": "lib/host/index.js",
   "icon": "./icon.svg",
   "exports": {
@@ -44,7 +48,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": "^0.3.0-rc.5"
+    "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {
@@ -54,7 +58,7 @@
       "platform": "web"
     },
     "compatibility": {
-      "dsh": "^0.3.0-rc.5"
+      "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"
     }
   },
   "dshhub": {
@@ -76,13 +80,14 @@
       ]
     },
     "compatibility": {
-      "dsh": "^0.3.0-rc.5",
+      "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1",
       "node": ">=20"
     },
     "permissions": {
       "network": [
         "https://api.stepfun.com",
-        "https://platform.stepfun.com"
+        "https://platform.stepfun.com",
+        "https://account.stepfun.com"
       ]
     }
   },

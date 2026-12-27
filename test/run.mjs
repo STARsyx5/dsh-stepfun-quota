@@ -9,6 +9,7 @@ import {
 } from "../lib/host/schedule.js";
 import { canonicalModel, creditsOf, isPeakFor, isStepfunCall, rateOf } from "../lib/host/pricing.js";
 import { Ledger } from "../lib/host/ledger.js";
+import { updatedCookie } from "../lib/host/website.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
 import { calibrationFromPercent, normalizeCalibration, normalizeWebSession, registerHost, snapshotOf, subscriptionMonthWindow, summarizeWebDeepseek } from "../lib/host/index.js";
 
@@ -389,6 +390,22 @@ await test("账本清空写入失败时保留原来的记录", () => {
   ledger.close();
 });
 
+await test("兼容声明覆盖桌面端 0.4.0-rc.1 并保留原支持范围", () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url)));
+  assert.equal(pkg.engines.dsh, "^0.3.0-rc.5 || ^0.4.0-rc.1");
+  assert.equal(pkg.dsh.compatibility.dsh, pkg.engines.dsh);
+  assert.equal(pkg.dshhub.compatibility.dsh, pkg.engines.dsh);
+});
+
+await test("官网更新登录凭据时合并多条响应，处理删除和作用域", () => {
+  const headers = new Headers();
+  headers.append("set-cookie", "session=next==; HttpOnly; Secure; Path=/; Domain=.stepfun.com");
+  headers.append("set-cookie", "old=unused; Max-Age=0");
+  headers.append("set-cookie", "other=ignored; Domain=example.com");
+  headers.append("set-cookie", "extra=ignored; Path=/account");
+  assert.equal(updatedCookie("session=first; old=value; keep=1", headers), "session=next==; keep=1");
+});
+
 await test("登录后先保存会话，重启可恢复，失效、临时错误、快照与清除互相隔离", async () => {
   const dataDir = path.join(tmp, "login");
   const now = Math.floor(Date.now() / 1000);
@@ -397,6 +414,9 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
   const usage = { records: [{ model: "deepseek-v4.1-flash", from_time: (now - 120) * 1000, credit_consumed: 150 }] };
   const rateLimit = { plan_credit_rate_limit: { credit_buckets: [{ credit_total: 10000 }] } };
   let status = 200;
+  let rotate = false;
+  let validCookie = login.cookie;
+  let denied = false;
   const request = async (url, options) => {
     if (url.hostname === "api.stepfun.com") {
       assert.equal(options.headers.cookie, undefined);
@@ -404,11 +424,16 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     }
     assert.equal(url.origin, "https://platform.stepfun.com");
     assert.equal(options.redirect, "error");
-    if (status !== 200) return Response.json({}, { status });
-    if (options.headers.cookie !== login.cookie || options.headers["oasis-webid"] !== login.webId) {
+    if (status !== 200) return Response.json(denied ? { code: "unauthenticated" } : {}, { status });
+    if (options.headers.cookie !== validCookie || options.headers["oasis-webid"] !== login.webId) {
       return Response.json({}, { status: 401 });
     }
-    if (url.pathname.endsWith("GetStepPlanStatus")) return Response.json(planStatus);
+    if (url.pathname.endsWith("GetStepPlanStatus")) {
+      if (!rotate) return Response.json(planStatus);
+      rotate = false;
+      validCookie = "session=renewed";
+      return Response.json(planStatus, { headers: { "set-cookie": validCookie + "; HttpOnly; Path=/" } });
+    }
     if (url.pathname.endsWith("QueryStepPlanUsages")) return Response.json(usage);
     if (url.pathname.endsWith("QueryStepPlanRateLimit")) return Response.json(rateLimit);
     throw new Error("未预期的请求");
@@ -426,7 +451,7 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
       on() {},
       get() {},
       webServer: { register(route) { handler = route.handler; } }
-    }, dataDir, request);
+    }, dataDir, request, async (signal, verify) => verify(login));
   };
   const call = async (route, body, expected = 200) => {
     const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
@@ -438,6 +463,7 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     await handler(req, { writeHead(value) { code = value; }, end(value) { result = value; } });
     assert.equal(code, expected);
     assert.ok(!result.includes(login.cookie));
+    assert.ok(!result.includes(validCookie));
     return JSON.parse(result);
   };
   try {
@@ -447,12 +473,20 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     status = 503;
     assert.equal((await call("usage")).deepseek.webErrorCode, "web-source-error");
     assert.equal((await call("settings")).settings.webSession.hasCookie, true);
+    await call("web-login/capture", login, 503);
+    assert.equal((await call("settings")).settings.webSession.hasCookie, true);
     status = 200;
     start();
     const restored = (await call("usage")).deepseek;
     assert.equal(restored.web.sessionSaved, true);
     assert.equal(restored.remainingPercent, 85);
     await call("settings", { webSession: { webId: "other-device" } }, 400);
+    status = 403;
+    start();
+    assert.equal((await call("usage")).deepseek.webErrorCode, "web-source-error");
+    denied = true;
+    start();
+    assert.equal((await call("usage")).deepseek.webErrorCode, "web-login-invalid");
     status = 401;
     start();
     assert.equal((await call("usage")).deepseek.webErrorCode, "web-login-invalid");
@@ -464,13 +498,42 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     const snapshot = { planStatus, usage, rateLimit, snapshotStartMs: probe.snapshotStartMs };
     assert.equal((await call("web-login/capture", snapshot)).sessionSaved, false);
     assert.equal((await call("usage")).deepseek.web.source, "browser");
+    assert.equal((await call("settings")).settings.webSession.hasCookie, true);
+    await call("web-login/capture", { ...snapshot, webId: "other-device" }, 409);
+    start();
+    assert.equal((await call("usage")).deepseek.web.source, "cookie");
+    await call("settings", { clearWebSession: true });
+    await call("settings", { deepseekSource: "web" });
     start();
     assert.equal((await call("usage")).deepseek.webErrorCode, "web-login-missing");
-    await call("web-login/capture", login);
+    status = 503;
+    const fallback = await call("web-login/capture", login);
+    assert.equal(fallback.sessionSaved, false);
+    assert.equal(fallback.snapshotStartMs, planStatus.subscription.activated_at * 1000);
+    assert.equal((await call("web-login/capture", snapshot)).sessionSaved, false);
+    assert.equal((await call("usage")).deepseek.web.source, "browser");
+    const clock = Date.now;
+    try {
+      Date.now = () => clock() + 2 * 3600000;
+      start();
+      assert.equal((await call("usage")).deepseek.web.source, "browser");
+      Date.now = () => clock() + 2 * 86400000;
+      assert.equal((await call("usage")).deepseek.webErrorCode, "web-login-missing");
+    } finally {
+      Date.now = clock;
+    }
+    status = 200;
+    assert.equal((await call("web-login/start", {})).sessionSaved, true);
+    rotate = true;
+    assert.equal((await call("usage")).deepseek.web.source, "cookie");
+    start();
+    assert.equal((await call("usage")).deepseek.web.source, "cookie");
     await call("settings", { clearWebSession: true });
     start();
     assert.equal((await call("settings")).settings.webSession.hasCookie, false);
     assert.equal((await call("usage")).deepseek.source, "local");
+    await call("settings", { deepseekSource: "web" });
+    assert.equal((await call("usage")).deepseek.webErrorCode, "web-login-missing");
   } finally {
     stop();
   }
