@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import zlib from "node:zlib";
 import {
   DEFAULT_HOLIDAYS, PEAK_WINDOWS, dateKeyOfDay, dayIndexAt, holidaysOf, isPeakAt, oneMonthBefore, phaseAt, weekdayOfDay
@@ -9,7 +10,7 @@ import {
 import { canonicalModel, creditsOf, isPeakFor, isStepfunCall, rateOf } from "../lib/host/pricing.js";
 import { Ledger } from "../lib/host/ledger.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
-import { calibrationFromPercent, normalizeCalibration, normalizeWebSession, snapshotOf, subscriptionMonthWindow, summarizeWebDeepseek } from "../lib/host/index.js";
+import { calibrationFromPercent, normalizeCalibration, normalizeWebSession, registerHost, snapshotOf, subscriptionMonthWindow, summarizeWebDeepseek } from "../lib/host/index.js";
 
 let passed = 0;
 let failed = 0;
@@ -318,6 +319,161 @@ await test("web session input normalization strips cookie prefix and web_id quot
   const s = normalizeWebSession({ cookie: "Cookie: a=1; b=2\n", webId: "\"abc123\"" });
   assert.equal(s.cookie, "a=1; b=2");
   assert.equal(s.webId, "abc123");
+});
+
+await test("周末和连续假期的进度从上次高峰结束时开始", () => {
+  const now = at("2026-12-27T12:00:00+08:00");
+  const weekend = phaseAt(now, "deepseek");
+  assert.equal(weekend.fromMs, at("2026-12-25T18:00:00+08:00"));
+  assert.equal(weekend.toMs, at("2026-12-28T09:00:00+08:00"));
+  const holidays = holidaysOf(Array.from({ length: 22 }, (_, i) => dateKeyOfDay(dayIndexAt(now) + i)));
+  const phase = phaseAt(now, "deepseek", { holidays });
+  assert.equal(phase.fromMs, weekend.fromMs);
+  assert.equal(phase.toMs, at("2027-01-18T09:00:00+08:00"));
+});
+
+await test("官网没有调用时按零用量处理，缺少明细或金额时拒绝错误快照", () => {
+  const now = at("2026-12-27T12:00:00+08:00");
+  const plan = { subscription: { activated_at: now / 1000 - 3600, expired_at: now / 1000 + 3600 } };
+  const rate = { plan_credit_rate_limit: { credit_buckets: [
+    { type: "gift", credit_total: 2000 }, { type: "subscription", credit_total: 90000 }
+  ] } };
+  const summary = summarizeWebDeepseek(plan, { records: [] }, rate, now);
+  assert.equal(summary.usedCredits, 0);
+  assert.equal(summary.capCredits, 9000);
+  assert.throws(() => summarizeWebDeepseek(plan, {}, rate, now));
+  assert.throws(() => summarizeWebDeepseek(plan, { records: [{ model: "deepseek-v4.1-flash", from_time: now }] }, rate, now));
+});
+
+await test("缺少已用比例时从余额推算，拒绝已过期的官网快照", () => {
+  const ledger = new Ledger(path.join(tmp, "fallback.json"));
+  const now = at("2026-12-27T12:00:00+08:00");
+  const bucket = { type: "subscription", total: 10000, remaining: 7540, used_percent: null, resets_at_ms: now + 86400000 };
+  const payload = { quota: { credit_buckets: [bucket] } };
+  const web = { ok: true, cycleEndMs: now, usedCredits: 99, capCredits: 1000 };
+  const result = snapshotOf(payload, now, { deepseekSource: "web" }, ledger, web);
+  assert.equal(result.remainingPercent, 75.4);
+  assert.equal(result.deepseek.source, "local");
+  assert.ok(result.deepseek.webError);
+  assert.equal(snapshotOf({ quota: { credit_buckets: [] } }, now, {}, ledger).ok, false);
+  ledger.close();
+});
+
+await test("空白百分比不能校对成零余额", () => {
+  for (const percent of [null, "", "  ", false, []]) {
+    assert.equal(calibrationFromPercent(10000, percent, 100, 500), null);
+  }
+});
+
+await test("清空账本后重启不再导入旧日志，仍可导入新记录", () => {
+  const file = path.join(tmp, "reset.json");
+  const ledger = new Ledger(file);
+  const now = at("2026-12-24T13:00:00+08:00");
+  ledger.reset(at("2026-12-24T11:00:00+08:00"));
+  ledger.close();
+  const restored = new Ledger(file);
+  const result = backfillFromSessions({ ledger: restored, sessionsRoot: path.join(tmp, "sessions"), nowMs: now });
+  assert.equal(result.imported, 1);
+  assert.equal(restored.doc.entries[0].at, at("2026-12-24T12:30:00+08:00"));
+  restored.close();
+});
+
+await test("账本清空写入失败时保留原来的记录", () => {
+  const blocked = path.join(tmp, "blocked");
+  fs.writeFileSync(blocked, "");
+  const ledger = new Ledger(path.join(blocked, "ledger.json"));
+  ledger.account({ atMs: Date.now() - 1000, model: "step-5", input: 12, live: true });
+  assert.throws(() => ledger.reset(), /无法保存清空结果/);
+  assert.equal(ledger.doc.entries.length, 1);
+  assert.equal(ledger.doc.resetAt, 0);
+  ledger.close();
+});
+
+await test("登录后先保存会话，重启可恢复，失效、临时错误、快照与清除互相隔离", async () => {
+  const dataDir = path.join(tmp, "login");
+  const now = Math.floor(Date.now() / 1000);
+  const planStatus = { subscription: { activated_at: now - 3600, expired_at: now + 86400 } };
+  const login = { webId: "demo-device", cookie: "session=demo-only", planStatus };
+  const usage = { records: [{ model: "deepseek-v4.1-flash", from_time: (now - 120) * 1000, credit_consumed: 150 }] };
+  const rateLimit = { plan_credit_rate_limit: { credit_buckets: [{ credit_total: 10000 }] } };
+  let status = 200;
+  const request = async (url, options) => {
+    if (url.hostname === "api.stepfun.com") {
+      assert.equal(options.headers.cookie, undefined);
+      return Response.json({ quota: { credit_buckets: [{ type: "subscription", total: 10000, remaining: 7500 }] } });
+    }
+    assert.equal(url.origin, "https://platform.stepfun.com");
+    assert.equal(options.redirect, "error");
+    if (status !== 200) return Response.json({}, { status });
+    if (options.headers.cookie !== login.cookie || options.headers["oasis-webid"] !== login.webId) {
+      return Response.json({}, { status: 401 });
+    }
+    if (url.pathname.endsWith("GetStepPlanStatus")) return Response.json(planStatus);
+    if (url.pathname.endsWith("QueryStepPlanUsages")) return Response.json(usage);
+    if (url.pathname.endsWith("QueryStepPlanRateLimit")) return Response.json(rateLimit);
+    throw new Error("未预期的请求");
+  };
+  const cleanups = [];
+  let handler;
+  const stop = () => { for (const dispose of cleanups.splice(0)) dispose(); };
+  const start = () => {
+    stop();
+    registerHost({
+      effect(fn) {
+        const dispose = fn();
+        if (typeof dispose === "function") cleanups.push(dispose);
+      },
+      on() {},
+      get() {},
+      webServer: { register(route) { handler = route.handler; } }
+    }, dataDir, request);
+  };
+  const call = async (route, body, expected = 200) => {
+    const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+    req.url = "/api/dsh-stepfun-quota/" + route;
+    req.method = body ? "POST" : "GET";
+    req.socket = { remoteAddress: "127.0.0.1" };
+    req.headers = { host: "localhost" };
+    let code, result;
+    await handler(req, { writeHead(value) { code = value; }, end(value) { result = value; } });
+    assert.equal(code, expected);
+    assert.ok(!result.includes(login.cookie));
+    return JSON.parse(result);
+  };
+  try {
+    start();
+    await call("settings", { apiKey: "demo-key", autoSync: false, deepseekSource: "web" });
+    assert.equal((await call("web-login/capture", login)).sessionSaved, true);
+    status = 503;
+    assert.equal((await call("usage")).deepseek.webErrorCode, "web-source-error");
+    assert.equal((await call("settings")).settings.webSession.hasCookie, true);
+    status = 200;
+    start();
+    const restored = (await call("usage")).deepseek;
+    assert.equal(restored.web.sessionSaved, true);
+    assert.equal(restored.remainingPercent, 85);
+    await call("settings", { webSession: { webId: "other-device" } }, 400);
+    status = 401;
+    start();
+    assert.equal((await call("usage")).deepseek.webErrorCode, "web-login-invalid");
+    status = 200;
+    await call("settings", { webSession: { webId: login.webId, cookie: login.cookie } });
+    assert.equal((await call("usage")).deepseek.source, "web");
+    const probe = await call("web-login/capture", { planStatus, webId: login.webId, cookie: "" });
+    assert.equal(probe.snapshotStartMs, planStatus.subscription.activated_at * 1000);
+    const snapshot = { planStatus, usage, rateLimit, snapshotStartMs: probe.snapshotStartMs };
+    assert.equal((await call("web-login/capture", snapshot)).sessionSaved, false);
+    assert.equal((await call("usage")).deepseek.web.source, "browser");
+    start();
+    assert.equal((await call("usage")).deepseek.webErrorCode, "web-login-missing");
+    await call("web-login/capture", login);
+    await call("settings", { clearWebSession: true });
+    start();
+    assert.equal((await call("settings")).settings.webSession.hasCookie, false);
+    assert.equal((await call("usage")).deepseek.source, "local");
+  } finally {
+    stop();
+  }
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

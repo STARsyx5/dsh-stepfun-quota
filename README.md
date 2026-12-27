@@ -17,7 +17,7 @@ DeepSeek Harness 的 StepFun Step Plan 侧栏挂件：在左侧栏用户区上�
 1. 打开 DSH 左侧栏的 **插件 → 添加插件**（也可从下拉菜单选 **安装第三方插件**）。
 2. 粘贴本仓库地址 `https://github.com/STARsyx5/dsh-stepfun-quota`，按提示完成安装。
 3. 安装完成后点 **立即启用**；如果已关闭提示，在插件列表中找到 **StepFun 额度 / 用量** 并启用。
-4. 打开 **设置 → StepFun 额度**，填写 Step API Key 并保存。额度卡片随后出现在侧栏用户区上方。
+4. 打开 **设置 → StepFun 额度 → 密钥与模型**，填写 Step API Key 并保存。额度卡片随后出现在侧栏用户区上方。
 
 ### 用命令行安装
 
@@ -42,7 +42,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - **总剩余**：StepFun 官方 `GET https://api.stepfun.com/step_plan/v1/usage` 的 subscription Credit 桶
 - **DeepSeek 额度**：上限 = 套餐月度总额度 × 10%；默认按本机 DSH 账本 + 官方 Credit 价目现算，也可用官网显示的剩余百分比**预校对**，或在设置页切换**网页登录模式**直接用官网 Dashboard 的按模型用量
 - **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新账号有峰谷；老账号的 Step 官方模型无峰谷，但 DeepSeek 仍有峰谷（设置页可选账号类型）
-- **设置页**：接口密钥、模型连接、峰谷规则、额外节假日、DeepSeek 数据来源（本地估算 / 网页登录模式）、预校对、本机账本，按分组卡片呈现
+- **设置页**分为「用量概览」「密钥与模型」「账号与计费」。首次配置时自动打开密钥页，已有密钥时默认显示概览。
 - **模型连接**：保存 Key 后把 Step Plan 支持的对话模型写入 DSH 的 `llm-pi-ai` 路由（provider id: `stepfun-plan`）
 
 ## 界面预览
@@ -60,8 +60,8 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - 侧栏卡片突出**套餐剩余**与 **DeepSeek 剩余**两条百分比和进度条：StepFun 主色 `#00a9ff`，DeepSeek 蓝 `#4d6bfe`。
 - 峰谷信息合并到一行，显示当前时段（低谷 / 高峰 / 周末 / 节假日）、剩余时间、下一档切换时间和进度条；DeepSeek 与 Step 5 档位一致时合并显示，不一致时分行展示。
 - 卡片底部汇总今日 Credit 折算、缓存命中率与上次更新时间；点击卡片可手动刷新（带冷却与旋转反馈）。支持深色模式、窄侧栏、折叠态与 `prefers-reduced-motion`。
-- 设置页按「接口密钥 / 模型连接」「账号类型 / 峰谷时段 / 额外节假日」「DeepSeek 数据来源 / 预校对 / 本机账本」分组：账号类型分段选择、滑动开关、双列账本统计、可折叠的模型详情、就地保存反馈、日期校验与失败重试。
-- 总额度、剩余额度、`used_percent`、重置时间都直接来自官方 usage 接口。
+- 用量概览并排显示套餐和 DeepSeek 剩余比例，窄窗口下自动上下排列。两组金额均为剩余值和上限。将鼠标悬停在侧栏的 DeepSeek 行可查看已用金额与数据来源。
+- 套餐额度和重置时间来自官方用量接口。缺少 `used_percent` 时按剩余额度与总额度推算比例。
 - 公开的 API Key usage 接口**不提供按模型明细**，所以默认的 DeepSeek 已用额度由本机 DSH 账本（`llm/stream` 实时记账 + 会话日志回填）
   按官方 Credit 价目现算：`input×1 + cacheRead×0.02 + output×4`（低谷），高峰 ×2。
   它只覆盖**这台机器上的 DSH 调用**；其它设备、其它客户端（Claude Code / Codex / Magpie 等）的用量不在其中。
@@ -97,7 +97,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
 - **DeepSeek 数据来源**：默认本地估算；可切换网页登录模式，直接在当前界面登录 StepFun 官网并自动读取官网 Dashboard 的按模型用量；也可手动填写 `web_id` 与 Cookie（见下文）。
 - **DeepSeek 预校对**：填入官网显示的「DeepSeek 额度剩余」百分比（0–100），作为之后扣减本机新增用量的起点；可清除，周期或上限变化后自动失效。
-- **本机账本**：双列展示今日 / 本周期 tokens、Credit 折算（¥）、DeepSeek 账本、缓存命中率；「清空本机账本」带确认。
+- **本机账本**展示今日与本周期的调用量、折算金额和缓存命中率。确认清空后，重启时只回填清空之后的日志。
 
 ## DeepSeek 剩余额度预校对
 
@@ -105,7 +105,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 「用量和费用 → 使用详情 → Step Plan」会显示「DeepSeek 额度剩余 XX%」（例如 96%）。
 
 如果本机账本的估算有偏差（比如之前用过其它设备/客户端，或插件安装前已有调用），可以在
-**设置 → StepFun 额度 → DeepSeek 剩余额度预校对** 直接填入官网显示的剩余百分比：
+**设置 → StepFun 额度 → 用量概览 → 本机估算** 下展开「用官网剩余百分比预校对」，填入官网显示的剩余百分比。
 
 ![DeepSeek 剩余额度预校对](docs/calibration-preview.png)
 
@@ -120,9 +120,12 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 
 ## 网页登录模式（可选，默认关闭）
 
-默认仍然是「本地估算」。如果希望直接用 StepFun 官网的按模型官方用量，可在
-**设置 → StepFun 额度 → DeepSeek 数据来源** 选择 **网页登录模式**，然后点
-**「在当前界面登录 StepFun 官网」**。设置页会嵌入官网登录页，登录后自动读取官网 Dashboard 的 DeepSeek 用量，无需再打开开发者工具复制 `web_id` 或 Cookie。
+打开 **设置 → StepFun 额度 → 用量概览**，在「DeepSeek 数据来源」中选择 **官网用量**，点击 **登录 StepFun 官网**，在内嵌窗口完成登录。
+
+- 看到「登录会话已保存在本机，重启后自动复用」后，下次启动会自动使用已验证的 `web_id` 和 Cookie。登录失效时点击「重新登录」即可。
+- 网络中断或官网暂时不可用时，插件保留已保存的会话，暂时显示已预校对的余额或本机估算，随后自动重试。
+- 若内嵌页只能提供用量快照，设置页会提示快照最长有效 30 分钟。快照在订阅周期结束或重启时失效。可重新打开登录页，或用下方的手动方式保存完整会话。
+- 「清除登录信息」会删除插件保存的会话和快照，切回「本机估算」。
 
 网页登录模式使用 platform.stepfun.com 的 Dashboard 接口（与官网页面发出的请求一致）：
 
@@ -131,11 +134,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - `QueryStepPlanRateLimit`：月总额度桶 `credit_buckets[].credit_total`
 
 插件按订阅激活时刻锚定当前订阅月，汇总模型名含 `deepseek` 的 `credit_consumed`；
-DeepSeek 上限 = 月总额度 × 10%。成功后侧栏的 DeepSeek 行显示「官网数据」；若登录态失效或请求失败，则显示错误并回退本机估算。
-本地估算与预校对不受影响，可随时切回「本地估算（默认）」。
-
-内嵌登录使用 DSH 桌面端提供的一个隔离网页分区，只用于本插件的 StepFun 登录；不读取或保存账号密码。
-通过当前界面登录得到的官网快照保留 30 分钟；过期后再次打开登录窗口（同一 DSH 进程内登录态通常仍保留）或手动填 Cookie 即可刷新。
+DeepSeek 上限 = 月总额度 × 10%。成功后侧栏的 DeepSeek 行显示「官网数据」。内嵌登录使用 DSH 桌面端提供的隔离网页分区。
 
 **手动填写（备用）：**
 
@@ -144,7 +143,7 @@ DeepSeek 上限 = 月总额度 × 10%。成功后侧栏的 DeepSeek 行显示「
 3. 在 Network 面板刷新页面，打开任意 `step.openapi.devcenter.Dashboard` 请求，复制 Request Headers 里的 `Cookie` 请求头整行。
 4. 回到设置页展开「手动填写 web_id / Cookie（备用）」，填入后保存网页登录信息。
 
-Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/dsh-stepfun-quota.json`，只发送给 `platform.stepfun.com`。
+Cookie 含登录凭据。插件把验证通过的会话以明文保存在本机 `~/.dsh/dsh-stepfun-quota.json`，仅用于请求 `platform.stepfun.com`。请勿分享该文件。
 该 Dashboard 接口不是公开文档中的 API Key 接口（用 API Key 调用会 403 `api key not permitted for this method`），所以网页登录模式需要浏览器登录态。
 
 ## 打包 / 分发
@@ -165,6 +164,7 @@ Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/d
 | GET | `/usage` | 官方 usage 快照 + 两条百分比 + 峰谷 phase；`?refresh=1` 强制刷新（3 秒下限） |
 | GET | `/ledger` | 本机账本聚合（今日 / 本周期 / DeepSeek） |
 | GET/POST | `/settings` | 读取 / 保存设置（apiKey、oldPlan、extraHolidays、autoSync、deepseekCalibration、deepseekSource、webSession；Cookie 不回传） |
+| POST | `/web-login/capture` | 验证内嵌登录会话并返回 `sessionSaved`。需要快照时返回当期起点 `snapshotStartMs`，供内嵌页读取明细后再提交 |
 | POST | `/ledger/reset` | 清空本机账本 |
 | GET | `/stream` | SSE：账本变化时推 `ledger` 事件（400ms 合并） |
 | GET | `/models` | 模型连接现状 |
@@ -181,7 +181,7 @@ Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/d
   用 coverage（本进程 live 覆盖区间）与 `sessionId#seq` seen 键去重，反复启动不会重复记账。
 - 账本文件：`~/.dsh/dsh-stepfun-quota-ledger.json`（保留 60 天）。
 - 预校对保存在 settings 的 `deepseekCalibration`（`atMs` / `remainingCredits` / `capCredits` / `cycleEndMs`）；只计 `atMs` 之后、同一周期内且上限一致时的 DeepSeek 账本 Credit。
-- 网页登录模式：`deepseekSource` 为 `web` 时，使用 platform.stepfun.com Dashboard 的官方模型明细覆盖 DeepSeek 的已用额度；Cookie 数据源成功结果缓存 5 分钟，内嵌登录捕获的快照缓存 30 分钟，失败结果缓存 15 秒后重试。设置变更会清空 Cookie 缓存，但保留内嵌登录捕获的快照。`webSession` 的 Cookie 只保存在本机设置文件中。
+- 选择官网用量后，成功结果缓存 5 分钟，独立快照最长缓存 30 分钟，两者均在周期结束时失效。`deepseek.webErrorCode` 中，`web-login-invalid` 表示官网拒绝登录会话，`web-source-error` 表示用量读取异常，15 秒后可再次请求。
 
 ## 文件
 
@@ -192,11 +192,11 @@ Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/d
 - `lib/host/backfill.js` — 会话日志回填（多帧 zstd）
 - `lib/client.js` — 侧栏卡片 + 设置页 + 字典
 - `locale/*.json` — 插件管理器显示用 meta
-- `test/run.mjs` — 25 个离线单测（`node test/run.mjs`）
+- `test/run.mjs` — 离线测试，覆盖会话重启、额度统计、预校对和日志回填
 
 ## 开发与测试
 
-- `node test/run.mjs` — 25 个离线单测（回填测试需要 Node ≥ 22.15 的 `zlib.zstdDecompressSync`）。
+- `npm test` 运行离线测试（回填测试需要 Node ≥ 22.15 的 `zlib.zstdDecompressSync`）。
 - `node test/backfill-live-check.mjs` — 对本机 `~/.dsh/sessions` 做一次回填并打印汇总；可用 `DSH_SESSIONS_DIR` 指定会话目录。
 - `node test/host-smoke.mjs` — 在线冒烟测试，会调用真实 StepFun 接口；需要设置 `STEPFUN_STEP_PLAN_API_KEY` 环境变量，设置与账本只写入临时目录。
 
@@ -210,7 +210,7 @@ Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/d
 
 ## 已知限制
 
-- DeepSeek 百分比默认是**本机账本估算**，不是 StepFun 官方按模型统计。可在设置页用官网显示的剩余百分比做预校对；预校对只修正起点，之后仍只扣本机新增调用，其它设备/客户端的用量不会计入。也可切换网页登录模式读取官网按模型明细；该模式依赖官网 Dashboard 接口与浏览器登录态，内嵌登录的官网快照保留 30 分钟，过期后重新打开登录窗口即可，接口字段变化时可能需要更新插件。
+- DeepSeek 默认按本机账本估算。预校对只修正起点，之后仅扣本机新增调用。跨设备用量需选择「官网用量」，该模式依赖官网接口与登录态。若登录凭据仅通过 `HttpOnly` Cookie 提供，内嵌页只能提供本次快照。
 - 回填使用日志的写入时间（≈ 调用完成时刻）作为峰谷判定时刻；实时监听使用请求开始时刻（与官方扣费一致）。
   跨越峰谷边界的极少数调用可能差一档。
 - 官方接口的 `quota.windows` 目前为空；本插件只用 `credit_buckets` 的 subscription 桶作为总剩余。
