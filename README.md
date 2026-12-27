@@ -95,7 +95,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
   Key 写入 DSH 凭据 `STEPFUN_STEP_PLAN_API_KEY`。提供「保存密钥后自动同步模型」开关、「立即同步」按钮和可展开的模型详情。
 - **峰谷时段**：用「新账号 / 老账号」选择账号类型，并展示北京时间峰谷规则。老账号只影响 Step 官方模型（无峰谷），DeepSeek 始终按峰谷计费。
 - **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
-- **DeepSeek 数据来源**：默认本地估算；可切换网页登录模式，填入 platform.stepfun.com 的 `web_id` 与 Cookie 后，直接读取官网 Dashboard 的按模型用量（见下文）。
+- **DeepSeek 数据来源**：默认本地估算；可切换网页登录模式，直接在当前界面登录 StepFun 官网并自动读取官网 Dashboard 的按模型用量；也可手动填写 `web_id` 与 Cookie（见下文）。
 - **DeepSeek 预校对**：填入官网显示的「DeepSeek 额度剩余」百分比（0–100），作为之后扣减本机新增用量的起点；可清除，周期或上限变化后自动失效。
 - **本机账本**：双列展示今日 / 本周期 tokens、Credit 折算（¥）、DeepSeek 账本、缓存命中率；「清空本机账本」带确认。
 
@@ -121,7 +121,8 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 ## 网页登录模式（可选，默认关闭）
 
 默认仍然是「本地估算」。如果希望直接用 StepFun 官网的按模型官方用量，可在
-**设置 → StepFun 额度 → DeepSeek 数据来源** 选择 **网页登录模式**，填入 `web_id` 和 `Cookie`。
+**设置 → StepFun 额度 → DeepSeek 数据来源** 选择 **网页登录模式**，然后点
+**「在当前界面登录 StepFun 官网」**。设置页会嵌入官网登录页，登录后自动读取官网 Dashboard 的 DeepSeek 用量，无需再打开开发者工具复制 `web_id` 或 Cookie。
 
 网页登录模式使用 platform.stepfun.com 的 Dashboard 接口（与官网页面发出的请求一致）：
 
@@ -133,12 +134,15 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 DeepSeek 上限 = 月总额度 × 10%。成功后侧栏的 DeepSeek 行显示「官网数据」；若登录态失效或请求失败，则显示错误并回退本机估算。
 本地估算与预校对不受影响，可随时切回「本地估算（默认）」。
 
-**获取登录态：**
+内嵌登录使用 DSH 桌面端提供的一个隔离网页分区，只用于本插件的 StepFun 登录；不读取或保存账号密码。
+通过当前界面登录得到的官网快照保留 30 分钟；过期后再次打开登录窗口（同一 DSH 进程内登录态通常仍保留）或手动填 Cookie 即可刷新。
+
+**手动填写（备用）：**
 
 1. 用浏览器登录 [StepFun 用户中心](https://platform.stepfun.com/account-overview)。
 2. 打开开发者工具（F12）→ Console，运行 `localStorage.getItem('web_id')`，复制返回值。
 3. 在 Network 面板刷新页面，打开任意 `step.openapi.devcenter.Dashboard` 请求，复制 Request Headers 里的 `Cookie` 请求头整行。
-4. 回到设置页填入 `web_id` 与 Cookie，保存网页登录信息。
+4. 回到设置页展开「手动填写 web_id / Cookie（备用）」，填入后保存网页登录信息。
 
 Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/dsh-stepfun-quota.json`，只发送给 `platform.stepfun.com`。
 该 Dashboard 接口不是公开文档中的 API Key 接口（用 API Key 调用会 403 `api key not permitted for this method`），所以网页登录模式需要浏览器登录态。
@@ -177,7 +181,7 @@ Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/d
   用 coverage（本进程 live 覆盖区间）与 `sessionId#seq` seen 键去重，反复启动不会重复记账。
 - 账本文件：`~/.dsh/dsh-stepfun-quota-ledger.json`（保留 60 天）。
 - 预校对保存在 settings 的 `deepseekCalibration`（`atMs` / `remainingCredits` / `capCredits` / `cycleEndMs`）；只计 `atMs` 之后、同一周期内且上限一致时的 DeepSeek 账本 Credit。
-- 网页登录模式：`deepseekSource` 为 `web` 时，使用 platform.stepfun.com Dashboard 的官方模型明细覆盖 DeepSeek 的已用额度；成功结果缓存 5 分钟，失败结果缓存 15 秒后重试，设置变更会立即清空缓存。`webSession` 的 Cookie 只保存在本机设置文件中。
+- 网页登录模式：`deepseekSource` 为 `web` 时，使用 platform.stepfun.com Dashboard 的官方模型明细覆盖 DeepSeek 的已用额度；Cookie 数据源成功结果缓存 5 分钟，内嵌登录捕获的快照缓存 30 分钟，失败结果缓存 15 秒后重试。设置变更会清空 Cookie 缓存，但保留内嵌登录捕获的快照。`webSession` 的 Cookie 只保存在本机设置文件中。
 
 ## 文件
 
@@ -206,7 +210,7 @@ Cookie 含登录凭据，请勿分享；插件只把它保存在本机 `~/.dsh/d
 
 ## 已知限制
 
-- DeepSeek 百分比默认是**本机账本估算**，不是 StepFun 官方按模型统计。可在设置页用官网显示的剩余百分比做预校对；预校对只修正起点，之后仍只扣本机新增调用，其它设备/客户端的用量不会计入。也可切换网页登录模式读取官网按模型明细；该模式依赖官网 Dashboard 接口与浏览器登录态，Cookie 过期后需要重新填写，接口字段变化时可能需要更新插件。
+- DeepSeek 百分比默认是**本机账本估算**，不是 StepFun 官方按模型统计。可在设置页用官网显示的剩余百分比做预校对；预校对只修正起点，之后仍只扣本机新增调用，其它设备/客户端的用量不会计入。也可切换网页登录模式读取官网按模型明细；该模式依赖官网 Dashboard 接口与浏览器登录态，内嵌登录的官网快照保留 30 分钟，过期后重新打开登录窗口即可，接口字段变化时可能需要更新插件。
 - 回填使用日志的写入时间（≈ 调用完成时刻）作为峰谷判定时刻；实时监听使用请求开始时刻（与官方扣费一致）。
   跨越峰谷边界的极少数调用可能差一档。
 - 官方接口的 `quota.windows` 目前为空；本插件只用 `credit_buckets` 的 subscription 桶作为总剩余。

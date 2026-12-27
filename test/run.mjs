@@ -300,9 +300,10 @@ await test("web source overrides local estimate and falls back on web failure", 
   const now = at("2026-12-27T12:00:00+08:00");
   const payload = { quota: { credit_buckets: [{ type: "subscription", total: 100000, remaining: 100000, resets_at_ms: at("2027-01-26T18:42:19+08:00") }] } };
   const settings = { oldPlan: false, extraHolidays: [], deepseekCalibration: null, deepseekSource: "web" };
-  const web = { ok: true, at: now, capCredits: 10000, usedCredits: 1234, calls: 5, tokens: 1000, cycleStartMs: now - 86400000, cycleEndMs: now + 86400000, models: [] };
+  const web = { ok: true, at: now, capCredits: 10000, usedCredits: 1234, calls: 5, tokens: 1000, cycleStartMs: now - 86400000, cycleEndMs: now + 86400000, source: "browser", models: [] };
   const snap = snapshotOf(payload, now, settings, ledger, web);
   assert.equal(snap.deepseek.source, "web");
+  assert.equal(snap.deepseek.web.source, "browser");
   assert.equal(snap.deepseek.usedCredits, 1234);
   assert.equal(snap.deepseek.remainingCredits, 8766);
   assert.equal(snap.deepseek.calibration, null);

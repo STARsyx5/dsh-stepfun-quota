@@ -22,7 +22,7 @@
 
 ## 网页登录模式（可选）
 
-在 **设置 → StepFun 额度 → DeepSeek 数据来源** 选择「网页登录模式」，填入 platform.stepfun.com 的 `web_id` 和 Cookie。插件会调用官网 Dashboard 的 `GetStepPlanStatus`、`QueryStepPlanUsages`、`QueryStepPlanRateLimit`，按当前订阅月汇总 DeepSeek 模型的官方 Credit，并以月总额度 × 10% 为上限。成功后侧栏显示「官网数据」；失败会显示错误并回退本机估算。默认仍为「本地估算」，可随时切回。Cookie 只保存在本机设置文件，只发送给 platform.stepfun.com。
+在 **设置 → StepFun 额度 → DeepSeek 数据来源** 选择「网页登录模式」，点 **「在当前界面登录 StepFun 官网」**，在设置页内嵌的官网登录页登录即可；登录后插件会自动读取官网 Dashboard 的按模型 DeepSeek 用量。也可以展开「手动填写 web_id / Cookie（备用）」。插件会调用官网 Dashboard 的 `GetStepPlanStatus`、`QueryStepPlanUsages`、`QueryStepPlanRateLimit`，按当前订阅月汇总 DeepSeek 模型的官方 Credit，并以月总额度 × 10% 为上限。成功后侧栏显示「官网数据」；失败会显示错误并回退本机估算。内嵌登录得到的官网快照保留 30 分钟，过期后可重新打开登录窗口。默认仍为「本地估算」，可随时切回。
 
 ## 注意
 
