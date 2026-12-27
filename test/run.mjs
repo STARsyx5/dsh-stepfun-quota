@@ -9,7 +9,7 @@ import {
 import { canonicalModel, creditsOf, isPeakFor, isStepfunCall, rateOf } from "../lib/host/pricing.js";
 import { Ledger } from "../lib/host/ledger.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
-import { calibrationFromPercent, normalizeCalibration, snapshotOf } from "../lib/host/index.js";
+import { calibrationFromPercent, normalizeCalibration, normalizeWebSession, snapshotOf, subscriptionMonthWindow, summarizeWebDeepseek } from "../lib/host/index.js";
 
 let passed = 0;
 let failed = 0;
@@ -257,6 +257,66 @@ await test("calibration accepts the official remaining percentage", () => {
   assert.equal(calibrationFromPercent(10000, 101, atMs, cycleEndMs), null);
   assert.equal(calibrationFromPercent(10000, -1, atMs, cycleEndMs), null);
   assert.equal(calibrationFromPercent(10000, "abc", atMs, cycleEndMs), null);
+});
+
+await test("web subscription month is anchored to activation time", () => {
+  const planStart = at("2026-11-26T18:42:19+08:00");
+  const planExpiry = at("2027-02-24T18:42:19+08:00");
+  const now = at("2026-12-27T12:00:00+08:00");
+  const win = subscriptionMonthWindow(planStart, now, planExpiry);
+  assert.equal(win.startMs, at("2026-12-26T18:42:19+08:00"));
+  assert.equal(win.nextBoundaryMs, at("2027-01-26T18:42:19+08:00"));
+  assert.equal(win.endMs, win.nextBoundaryMs - 1);
+  assert.equal(subscriptionMonthWindow(planStart, planExpiry, planExpiry), null);
+  const justBeforeBoundary = at("2026-12-26T18:42:18+08:00");
+  const prior = subscriptionMonthWindow(planStart, justBeforeBoundary, planExpiry);
+  assert.equal(prior.startMs, at("2026-11-26T18:42:19+08:00"));
+  assert.equal(prior.nextBoundaryMs, at("2026-12-26T18:42:19+08:00"));
+});
+
+await test("web DeepSeek usage aggregates only current-month DeepSeek records", () => {
+  const planStart = at("2026-11-26T18:42:19+08:00");
+  const planExpiry = at("2027-02-24T18:42:19+08:00");
+  const now = at("2026-12-27T12:00:00+08:00");
+  const plan = { subscription: { activated_at: planStart / 1000, expired_at: planExpiry / 1000 } };
+  const usage = { records: [
+    { from_time: at("2026-12-20T10:00:00+08:00"), model: "deepseek-v4.1-flash", credit_consumed: 999999, calls: 1, in_amount: 1, out_amount: 1 },
+    { from_time: at("2026-12-27T10:00:00+08:00"), model: "deepseek-v4.1-flash", credit_consumed: 11030000, calls: 67, in_amount: 33460000, out_amount: 60000 },
+    { from_time: at("2026-12-27T10:00:00+08:00"), model: "step-5", credit_consumed: 50000000, calls: 12, in_amount: 100, out_amount: 10 }
+  ] };
+  const rate = { plan_credit_rate_limit: { credit_buckets: [{ credit_total: "8000000000", credit_residual: "7000000000" }] } };
+  const out = summarizeWebDeepseek(plan, usage, rate, now);
+  assert.equal(out.capCredits, 800000000);
+  assert.equal(out.usedCredits, 11030000);
+  assert.equal(out.calls, 67);
+  assert.equal(out.tokens, 33520000);
+  assert.equal(out.cycleStartMs, at("2026-12-26T18:42:19+08:00"));
+  assert.equal(out.cycleEndMs, at("2027-01-26T18:42:19+08:00"));
+  assert.equal(out.models.length, 1);
+});
+
+await test("web source overrides local estimate and falls back on web failure", () => {
+  const ledger = new Ledger(path.join(tmp, "web-source.json"));
+  const now = at("2026-12-27T12:00:00+08:00");
+  const payload = { quota: { credit_buckets: [{ type: "subscription", total: 100000, remaining: 100000, resets_at_ms: at("2027-01-26T18:42:19+08:00") }] } };
+  const settings = { oldPlan: false, extraHolidays: [], deepseekCalibration: null, deepseekSource: "web" };
+  const web = { ok: true, at: now, capCredits: 10000, usedCredits: 1234, calls: 5, tokens: 1000, cycleStartMs: now - 86400000, cycleEndMs: now + 86400000, models: [] };
+  const snap = snapshotOf(payload, now, settings, ledger, web);
+  assert.equal(snap.deepseek.source, "web");
+  assert.equal(snap.deepseek.usedCredits, 1234);
+  assert.equal(snap.deepseek.remainingCredits, 8766);
+  assert.equal(snap.deepseek.calibration, null);
+  const failed = snapshotOf(payload, now, settings, ledger, { ok: false, message: "cookie expired" });
+  assert.equal(failed.deepseek.source, "local");
+  assert.equal(failed.deepseek.webError, "cookie expired");
+  assert.equal(failed.deepseek.remainingCredits, 10000);
+  ledger.close();
+});
+
+await test("web session input normalization strips cookie prefix and web_id quotes", () => {
+  const s = normalizeWebSession({ cookie: "Cookie: a=1; b=2\n", webId: "\"abc123\"" });
+  assert.equal(s.cookie, "a=1; b=2");
+  assert.equal(s.webId, "abc123");
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });
