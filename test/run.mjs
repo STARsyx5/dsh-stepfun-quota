@@ -9,7 +9,7 @@ import {
 } from "../lib/host/schedule.js";
 import { canonicalModel, creditsOf, isPeakFor, isStepfunCall, rateOf } from "../lib/host/pricing.js";
 import { Ledger } from "../lib/host/ledger.js";
-import { updatedCookie } from "../lib/host/website.js";
+import { DASHBOARD_PLAN_PATH, requestDashboard, updatedCookie } from "../lib/host/website.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
 import { calibrationFromPercent, normalizeCalibration, normalizeWebSession, registerHost, snapshotOf, subscriptionMonthWindow, summarizeWebDeepseek } from "../lib/host/index.js";
 
@@ -406,6 +406,48 @@ await test("官网更新登录凭据时合并多条响应，处理删除和作�
   assert.equal(updatedCookie("session=first; old=value; keep=1", headers), "session=next==; keep=1");
 });
 
+await test("短期凭据过期后续期一次，沿用未轮换的续期凭据并重发原查询", async () => {
+  const headers = { cookie: "keep=1; Oasis-Token=old...renew; other=2", "oasis-webid": "device" };
+  const calls = [];
+  const request = async (url, init) => {
+    calls.push([url.pathname, init.headers.cookie, init.body]);
+    if (calls.length === 1) return Response.json({ code: 120000 });
+    if (calls.length === 2) return Response.json({ accessToken: { raw: "new" } });
+    return Response.json({ records: [] });
+  };
+  const result = await requestDashboard(request, "/api/usage", headers, { page: 2 }, 5000);
+  assert.deepEqual(calls, [
+    ["/api/usage", headers.cookie, '{"page":2}'],
+    ["/passport/proto.api.passport.v1.PassportService/RefreshToken", "Oasis-Token=old...renew; Oasis-Webid=device", "{}"],
+    ["/api/usage", "keep=1; Oasis-Token=new...renew; other=2", '{"page":2}']
+  ]);
+  assert.equal(result.cookie, calls[2][1]);
+});
+
+await test("续期异常保留原会话，官网明确拒绝时才提示登录，重试有上限", async () => {
+  const headers = { cookie: "Oasis-Token=old...renew", "oasis-webid": "device" };
+  for (const [status, body, expired, count] of [
+    [503, {}, false, 2],
+    [429, {}, false, 2],
+    [403, {}, false, 2],
+    [200, { accessToken: { raw: "invalid; value" } }, false, 2],
+    [401, {}, true, 2],
+    [403, { code: "TOKEN_ILLEGAL" }, true, 2],
+    [200, { accessToken: { raw: "new" } }, true, 3]
+  ]) {
+    let calls = 0;
+    const request = async () => {
+      calls += 1;
+      if (calls === 2) return Response.json(body, { status });
+      return Response.json({}, { status: 401 });
+    };
+    await assert.rejects(requestDashboard(request, DASHBOARD_PLAN_PATH, headers, {}, 5000),
+      (error) => Boolean(error.invalidSession) === expired);
+    assert.equal(calls, count);
+    assert.equal(headers.cookie, "Oasis-Token=old...renew");
+  }
+});
+
 await test("登录后先保存会话，重启可恢复，失效、临时错误、快照与清除互相隔离", async () => {
   const dataDir = path.join(tmp, "login");
   const now = Math.floor(Date.now() / 1000);
@@ -416,6 +458,7 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
   let status = 200;
   let rotate = false;
   let validCookie = login.cookie;
+  let renewals = 0;
   let denied = false;
   const request = async (url, options) => {
     if (url.hostname === "api.stepfun.com") {
@@ -424,6 +467,10 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     }
     assert.equal(url.origin, "https://platform.stepfun.com");
     assert.equal(options.redirect, "error");
+    if (url.pathname.endsWith("/RefreshToken")) {
+      renewals += 1;
+      return Response.json({ accessToken: { raw: "fresh" }, refreshToken: { raw: "rotated" } });
+    }
     if (status !== 200) return Response.json(denied ? { code: "unauthenticated" } : {}, { status });
     if (options.headers.cookie !== validCookie || options.headers["oasis-webid"] !== login.webId) {
       return Response.json({}, { status: 401 });
@@ -464,6 +511,7 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     assert.equal(code, expected);
     assert.ok(!result.includes(login.cookie));
     assert.ok(!result.includes(validCookie));
+    assert.ok(!result.includes("Oasis-Token="));
     return JSON.parse(result);
   };
   try {
@@ -528,6 +576,15 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     assert.equal((await call("usage")).deepseek.web.source, "cookie");
     start();
     assert.equal((await call("usage")).deepseek.web.source, "cookie");
+    validCookie = "Oasis-Token=old...renew";
+    await call("settings", { webSession: { webId: login.webId, cookie: validCookie } });
+    validCookie = "Oasis-Token=fresh...rotated";
+    const concurrent = await Promise.all([call("usage"), call("usage?refresh=1")]);
+    assert.ok(concurrent.every((r) => r.deepseek.web.source === "cookie"));
+    assert.equal(renewals, 1);
+    start();
+    assert.equal((await call("usage")).deepseek.web.source, "cookie");
+    assert.equal(renewals, 1);
     await call("settings", { clearWebSession: true });
     start();
     assert.equal((await call("settings")).settings.webSession.hasCookie, false);
