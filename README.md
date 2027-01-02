@@ -43,7 +43,7 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
 - **DeepSeek 额度**：上限 = 套餐月度总额度 × 10%；默认按本机 DSH 账本 + 官方 Credit 价目现算，也可用官网显示的剩余百分比**预校对**，或在设置页切换**网页登录模式**直接用官网 Dashboard 的按模型用量
 - **峰谷**：DeepSeek 永远有峰谷（法定节假日除外）；Step 5 新账号有峰谷；老账号的 Step 官方模型无峰谷，但 DeepSeek 仍有峰谷（设置页可选账号类型）
 - **设置页**分为「用量概览」「密钥与模型」「账号与计费」。首次配置时自动打开密钥页，已有密钥时默认显示概览。
-- **模型连接**：保存 Key 后把 Step Plan 支持的对话模型写入 DSH 的 `llm-pi-ai` 路由（provider id: `stepfun-plan`）
+- **模型连接**：保存 Key 后把 Step Plan 支持的对话模型写入 DSH 的 `llm-pi-ai` 路由（provider id: `stepfun-plan`）。在「已同步模型」里可选择显示/隐藏模型，并调整显示名称、上下文窗口、最大输出、图片输入等参数。
 
 ## 界面预览
 
@@ -93,11 +93,20 @@ dsh plugin --profile <profile> add ./dsh-stepfun-quota.tgz
   顶部显示已配置的 Key 尾部提示，可就地保存 / 清除。
 - **模型连接**：同步 Step Plan `/models` 里的对话模型（过滤语音等非聊天模型）到 `llm-pi-ai.providers.stepfun-plan`，
   Key 写入 DSH 凭据 `STEPFUN_STEP_PLAN_API_KEY`。提供「保存密钥后自动同步模型」开关、「立即同步」按钮和可展开的模型详情。
+  展开「已同步 N 个模型」后可勾选显示/隐藏模型，并调整显示名称、上下文窗口、最大输出和图片输入；至少保留一个可见模型，最大输出不能超过上下文窗口。隐藏模型不会出现在 DSH 的模型选择器中，重新同步仍会保留显示与参数偏好；「恢复默认」可清除全部调整。
 - **峰谷时段**：用「新账号 / 老账号」选择账号类型，并展示北京时间峰谷规则。老账号只影响 Step 官方模型（无峰谷），DeepSeek 始终按峰谷计费。
 - **额外节假日**：追加到内置节假日表；保存时校验 `YYYY-MM-DD` 格式，最多 200 个日期。
 - **DeepSeek 数据来源**：默认本地估算。切换到官网登录模式后，插件自动读取各模型用量，也可手动填写 `web_id` 与 Cookie（见下文）。
 - **DeepSeek 预校对**：填入官网显示的「DeepSeek 额度剩余」百分比（0–100），作为之后扣减本机新增用量的起点；可清除，周期或上限变化后自动失效。
 - **本机账本**展示今日与本周期的调用量、折算金额和缓存命中率。确认清空后，重启时只回填清空之后的日志。
+
+### 模型显示与参数
+
+同步后展开「已同步 N 个模型」即可管理模型：
+
+- **显示/隐藏**：隐藏的模型会从 `llm-pi-ai.providers.<routeId>.models` 中移除，不出现在 DSH 模型选择器里；至少保留一个可见模型。
+- **参数**：可修改显示名称、上下文窗口、最大输出和是否支持图片输入。数值留空使用 StepFun 接口返回的默认值，最大输出不能超过上下文窗口。
+- **保存与恢复**：偏好保存在本机设置的 `modelPrefs`（`catalog`、`hidden`、`overrides`）。重新同步会刷新模型目录但保留显示与参数偏好；点击「恢复默认」清除全部调整。
 
 ## DeepSeek 剩余额度预校对
 
@@ -168,8 +177,9 @@ Cookie 含登录凭据。插件把验证通过的会话以明文保存在本机 
 | POST | `/web-login/capture` | 验证内嵌登录会话并返回 `sessionSaved`。需要快照时返回当期起点 `snapshotStartMs`，供内嵌页读取明细后再提交 |
 | POST | `/ledger/reset` | 清空本机账本 |
 | GET | `/stream` | SSE：账本变化时推 `ledger` 事件（400ms 合并） |
-| GET | `/models` | 模型连接现状 |
-| POST | `/models/sync` | 立即同步模型连接 |
+| GET | `/models` | 模型目录、显示/隐藏与参数覆盖、当前模型连接 |
+| POST | `/models/sync` | 立即同步模型连接（应用显示/隐藏与参数偏好） |
+| POST | `/models/preferences` | 保存模型显示/隐藏与参数覆盖（`hidden`、`overrides`；或 `reset: true`） |
 | GET | `/health` | 健康检查 |
 
 ## 账本与回填

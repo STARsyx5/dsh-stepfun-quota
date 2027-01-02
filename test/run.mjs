@@ -11,7 +11,7 @@ import { canonicalModel, creditsOf, isPeakFor, isStepfunCall, rateOf } from "../
 import { Ledger } from "../lib/host/ledger.js";
 import { DASHBOARD_PLAN_PATH, requestDashboard, updatedCookie } from "../lib/host/website.js";
 import { backfillFromSessions, decodeZstdFrames } from "../lib/host/backfill.js";
-import { calibrationFromPercent, normalizeCalibration, normalizeWebSession, registerHost, snapshotOf, subscriptionMonthWindow, summarizeWebDeepseek } from "../lib/host/index.js";
+import { applyModelPreferences, calibrationFromPercent, normalizeCalibration, normalizeWebSession, registerHost, sanitizeModelEntry, sanitizeModelPrefs, snapshotOf, subscriptionMonthWindow, summarizeWebDeepseek } from "../lib/host/index.js";
 
 let passed = 0;
 let failed = 0;
@@ -595,6 +595,171 @@ await test("登录后先保存会话，重启可恢复，失效、临时错误�
     stop();
   }
 });
+
+await test("模型显示偏好会过滤隐藏项并覆盖名称、上下文、输出和输入类型", () => {
+  const catalog = [
+    { id: "step-3.7-flash", name: "Step 3.7 Flash", contextWindow: 262144, input: ["text", "image"], reasoningEfforts: { low: "low", high: "high" } },
+    { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", contextWindow: 1024000, maxTokens: 64000, input: ["text", "image"] },
+    { id: "step-5", name: "Step 5", contextWindow: 1024000, maxTokens: 128000 }
+  ];
+  const prefs = sanitizeModelPrefs({
+    catalog,
+    hidden: ["step-5", 42, "missing"],
+    overrides: {
+      "step-3.7-flash": { name: "  我的模型  ", contextWindow: "131072", maxTokens: 32000, input: ["image"], reasoningEfforts: { low: "low", high: "high" } },
+      "deepseek-v4.1-flash": { contextWindow: -1, maxTokens: "not-a-number", input: ["audio"] },
+      "unknown-model": { name: "忽略" }
+    }
+  });
+  assert.deepEqual(prefs.catalog.map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+  assert.deepEqual(prefs.hidden, ["step-5", "missing"]);
+  assert.deepEqual(prefs.overrides["step-3.7-flash"], {
+    name: "我的模型", contextWindow: 131072, maxTokens: 32000, input: ["text", "image"], reasoningEfforts: { low: "low", high: "high" }
+  });
+  assert.equal(prefs.overrides["deepseek-v4.1-flash"], undefined);
+  const visible = applyModelPreferences(catalog, prefs);
+  assert.deepEqual(visible.map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash"]);
+  assert.equal(visible[0].name, "我的模型");
+  assert.equal(visible[0].contextWindow, 131072);
+  assert.equal(visible[0].maxTokens, 32000);
+  assert.deepEqual(visible[0].input, ["text", "image"]);
+  assert.deepEqual(visible[0].reasoningEfforts, { low: "low", high: "high" });
+  assert.equal(visible[1].contextWindow, 1024000);
+  assert.equal(visible[1].maxTokens, 64000);
+  assert.equal(sanitizeModelEntry({ id: "   " }), null);
+  assert.equal(sanitizeModelEntry({ id: "x", contextWindow: "0", maxTokens: "bad" }).contextWindow, undefined);
+  assert.deepEqual(applyModelPreferences(catalog, { hidden: [], overrides: {} }).map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+});
+
+await test("模型偏好接口会保存显示与参数，并在同步时过滤隐藏模型", async () => {
+  const dataDir = path.join(tmp, "model-prefs");
+  const routeState = {
+    displayName: "StepFun Step Plan",
+    apiKeyEnv: "STEPFUN_STEP_PLAN_API_KEY",
+    api: "openai-completions",
+    baseURL: "https://api.stepfun.com/step_plan/v1",
+    defaultContextWindow: 262144,
+    defaultMaxTokens: 32000,
+    models: []
+  };
+  const entry = { options: { id: "llm-pi-ai", config: { providers: { "stepfun-plan": routeState } } } };
+  let edits = 0;
+  const configEditor = {
+    entries: () => [entry],
+    edit: async (target, update) => {
+      const current = target.options.config;
+      const next = update(current, undefined);
+      target.options.config = next;
+      routeState.models = next.providers["stepfun-plan"].models;
+      edits += 1;
+    }
+  };
+  const credentialWrites = [];
+  const cleanups = [];
+  let handler;
+  registerHost({
+    effect(fn) { const dispose = fn(); if (typeof dispose === "function") cleanups.push(dispose); },
+    on() {},
+    get(name) {
+      if (name === "configEditor") return configEditor;
+      if (name === "credentials") return { set: async (key, value) => { credentialWrites.push([key, value]); } };
+      return undefined;
+    },
+    webServer: { register(route) { handler = route.handler; } }
+  }, dataDir, async (url, options) => {
+    assert.equal(url.pathname, "/step_plan/v1/models");
+    assert.equal(options.headers.authorization, "demo-key");
+    return Response.json({ data: [
+      { id: "step-3.7-flash", model_type: "大语言模型", max_input_tokens: 262144, max_output_tokens: 32000, enable_vision_input: true, reasoning_effort_support_list: ["low", "medium", "high"] },
+      { id: "deepseek-v4.1-flash", model_type: "大语言模型", max_input_tokens: 1024000, max_output_tokens: 64000, enable_vision_input: true, reasoning_effort_support_list: ["low", "high"] },
+      { id: "step-5", model_type: "大语言模型", max_input_tokens: 1024000, max_output_tokens: 128000, reasoning_effort_support_list: ["low", "medium", "high"] },
+      { id: "stepaudio-3", model_type: "语音", supported_protocols: ["audio"] }
+    ] });
+  }, async (signal, verify) => verify({}));
+  const call = async (route, body, expected = 200) => {
+    const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+    req.url = "/api/dsh-stepfun-quota/" + route;
+    req.method = body ? "POST" : "GET";
+    req.socket = { remoteAddress: "127.0.0.1" };
+    req.headers = { host: "localhost" };
+    let code, result;
+    await handler(req, { writeHead(value) { code = value; }, end(value) { result = value; } });
+    assert.equal(code, expected);
+    return JSON.parse(result);
+  };
+  try {
+    await call("settings", { apiKey: "demo-key", autoSync: false });
+    const synced = await call("models/sync", {});
+    assert.equal(synced.ok, true);
+    assert.equal(synced.report.status, "configured");
+    assert.equal(synced.report.count, 3);
+    assert.deepEqual(synced.models.catalog.map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+    assert.deepEqual(synced.models.route.models, ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+    assert.equal(credentialWrites.length, 1);
+    assert.deepEqual(credentialWrites[0], ["STEPFUN_STEP_PLAN_API_KEY", "demo-key"]);
+
+    const saved = await call("models/preferences", {
+      hidden: ["step-5", "unknown"],
+      overrides: {
+        "step-3.7-flash": { name: "我的 Step", contextWindow: 131072, maxTokens: 16000, input: ["text"] },
+        "unknown": { name: "忽略" }
+      }
+    });
+    assert.equal(saved.ok, true);
+    assert.deepEqual(saved.models.modelPrefs.hidden, ["step-5"]);
+    assert.deepEqual(saved.models.modelPrefs.overrides, {
+      "step-3.7-flash": { name: "我的 Step", contextWindow: 131072, maxTokens: 16000, input: ["text"] }
+    });
+    assert.deepEqual(saved.models.catalog.map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+    assert.deepEqual(saved.models.route.models, ["step-3.7-flash", "deepseek-v4.1-flash"]);
+    assert.equal(routeState.displayName, "StepFun Step Plan");
+    assert.equal(routeState.baseURL, "https://api.stepfun.com/step_plan/v1");
+    assert.equal(routeState.models.length, 2);
+    assert.equal(routeState.models[0].name, "我的 Step");
+    assert.equal(routeState.models[0].contextWindow, 131072);
+    assert.equal(routeState.models[0].maxTokens, 16000);
+    assert.deepEqual(routeState.models[0].input, ["text"]);
+
+    const editsBefore = edits;
+    const syncedAgain = await call("models/sync", {});
+    assert.equal(syncedAgain.ok, true);
+    assert.equal(syncedAgain.report.count, 2);
+    assert.ok(syncedAgain.report.message.includes("隐藏 1 个"));
+    assert.deepEqual(routeState.models.map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash"]);
+    assert.equal(routeState.models[0].name, "我的 Step");
+    assert.equal(routeState.models[0].contextWindow, 131072);
+    assert.equal(routeState.models[0].maxTokens, 16000);
+    assert.equal(edits, editsBefore + 1);
+
+    const beforeInvalid = JSON.stringify(routeState.models);
+    const invalidEmpty = await call("models/preferences", { hidden: ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"] }, 400);
+    assert.ok(invalidEmpty.message.includes("至少保留一个模型"));
+    assert.equal(JSON.stringify(routeState.models), beforeInvalid);
+    const invalidMax = await call("models/preferences", {
+      hidden: ["step-5"],
+      overrides: { "step-3.7-flash": { contextWindow: 1000, maxTokens: 2000 } }
+    }, 400);
+    assert.ok(invalidMax.message.includes("最大输出不能超过上下文窗口"));
+    assert.equal(JSON.stringify(routeState.models), beforeInvalid);
+    const editsAfterInvalid = edits;
+
+    const reset = await call("models/preferences", { reset: true });
+    assert.equal(reset.ok, true);
+    assert.deepEqual(reset.models.modelPrefs.hidden, []);
+    assert.deepEqual(reset.models.modelPrefs.overrides, {});
+    assert.deepEqual(reset.models.route.models, ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+    assert.deepEqual(routeState.models.map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+    assert.equal(edits, editsAfterInvalid + 1);
+    const settingsFile = path.join(dataDir, "dsh-stepfun-quota.json");
+    const stored = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    assert.deepEqual(stored.modelPrefs.catalog.map((m) => m.id), ["step-3.7-flash", "deepseek-v4.1-flash", "step-5"]);
+    assert.deepEqual(stored.modelPrefs.hidden, []);
+    assert.deepEqual(stored.modelPrefs.overrides, {});
+  } finally {
+    for (const dispose of cleanups.splice(0)) dispose();
+  }
+});
+
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("\n" + passed + " passed, " + failed + " failed");
